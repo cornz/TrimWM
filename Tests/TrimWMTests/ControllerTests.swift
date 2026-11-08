@@ -835,6 +835,35 @@ final class ControllerTests: XCTestCase {
         XCTAssertEqual(workspaces.last, [])
     }
 
+    func testTabBarListsFloatingWindowsAfterTheTabs() {
+        let harness = makeHarness()
+        var bars: [TabBarModel?] = []
+        harness.controller.onTabBar = { bars.append($0) }
+        harness.windowSystem.writeResult = { _, frame in AXFrameWriteResult(observed: frame, succeeded: true) }
+        let warp = WindowToken(pid: 40, id: 1)
+        let edge = WindowToken(pid: 41, id: 2)
+        harness.controller.start()
+        harness.controller.handle([.windows(40, [snapshot(warp, x: 0, title: "zsh")])])
+        harness.controller.handle([.windows(41, [snapshot(edge, x: 500, title: "New Tab")])])
+        harness.controller.execute(.layout(.tabs))
+        harness.controller.execute(.floating(.enable))
+        settleWrites(harness)
+
+        // One tab and one floating window still show the bar above the tab.
+        XCTAssertEqual(bars.last??.frame, CGRect(x: 0, y: 0, width: 1000, height: 32))
+        XCTAssertEqual(bars.last??.tabs, [
+            TabBarTab(window: warp, title: "zsh", isActive: false),
+            TabBarTab(window: edge, title: "New Tab", isActive: true),
+        ])
+        XCTAssertEqual(harness.windowSystem.writes.last { $0.0 == warp }?.1, CGRect(x: 0, y: 38, width: 1000, height: 562))
+
+        harness.controller.selectTab(warp)
+        XCTAssertEqual(bars.last??.tabs.first(where: \.isActive)?.window, warp)
+        harness.controller.selectTab(edge)
+        XCTAssertEqual(harness.windowSystem.focused.last, edge)
+        XCTAssertEqual(bars.last??.tabs.first(where: \.isActive)?.window, edge)
+    }
+
     func testTabBarFollowsConfiguredPositionAndHidesInFullscreen() throws {
         let harness = makeHarness()
         try FileManager.default.createDirectory(at: harness.configURL.deletingLastPathComponent(), withIntermediateDirectories: true)

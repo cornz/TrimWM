@@ -84,15 +84,18 @@ enum WorkspaceLayout: Equatable, Sendable {
         }
     }
 
+    /// `floating` counts the workspace's floating windows, which the tab bar
+    /// lists too.
     func frames(
         bounds: CGRect,
         gaps: LayoutGaps,
-        minimumSizes: [WindowToken: CGSize] = [:]
+        minimumSizes: [WindowToken: CGSize] = [:],
+        floating: Int = 0
     ) -> [WindowToken: CGRect] {
         switch self {
         case let .autotile(layout): layout.frames(in: bounds, gaps: gaps, minimumSizes: minimumSizes)
         case let .niri(layout): layout.frames(in: bounds, gaps: gaps, minimumSizes: minimumSizes)
-        case let .tabs(layout): layout.frames(in: bounds, gaps: gaps)
+        case let .tabs(layout): layout.frames(in: bounds, gaps: gaps, floating: floating)
         }
     }
 }
@@ -252,7 +255,7 @@ struct WorkspaceState: Equatable, Sendable {
             }
             return result
         }
-        var result = layout.frames(bounds: bounds, gaps: gaps, minimumSizes: minimumSizes)
+        var result = layout.frames(bounds: bounds, gaps: gaps, minimumSizes: minimumSizes, floating: floating.count)
         for (window, frame) in floating { result[window] = frame }
         return result
     }

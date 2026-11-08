@@ -5,6 +5,14 @@ sections follow the concise release-note style used by AeroSpace.
 
 ## [Unreleased]
 
+## [0.10.1] — 8 November 2026
+
+Bug fixes
+
+- List the floating windows of a tabs workspace in the tab bar, after the
+  tabs, where `focus next` already visited them. The bar now also appears
+  for one tab with a floating window.
+
 ## [0.10.0] — 8 November 2026
 
 Changes

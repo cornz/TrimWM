@@ -66,10 +66,11 @@ struct TabsLayout: Equatable, Sendable {
     }
 
     /// The bar is shown, and takes room unless it hides, from two tabs on.
-    var showsBar: Bool { windows.count > 1 }
+    /// Floating windows of the workspace are tabs in the bar as well.
+    func showsBar(floating: Int = 0) -> Bool { windows.count + floating > 1 }
 
-    func barFrame(in bounds: CGRect, gaps: LayoutGaps) -> CGRect? {
-        guard showsBar else { return nil }
+    func barFrame(in bounds: CGRect, gaps: LayoutGaps, floating: Int = 0) -> CGRect? {
+        guard showsBar(floating: floating) else { return nil }
         let usable = Self.usable(bounds, gaps: gaps)
         let thickness = min(bar.thickness, bar.position.isHorizontal ? usable.height : usable.width)
         return switch bar.position {
@@ -80,9 +81,9 @@ struct TabsLayout: Equatable, Sendable {
         }
     }
 
-    func contentFrame(in bounds: CGRect, gaps: LayoutGaps) -> CGRect {
+    func contentFrame(in bounds: CGRect, gaps: LayoutGaps, floating: Int = 0) -> CGRect {
         let usable = Self.usable(bounds, gaps: gaps)
-        guard !bar.autohide, let bar = barFrame(in: bounds, gaps: gaps) else { return usable.integral }
+        guard !bar.autohide, let bar = barFrame(in: bounds, gaps: gaps, floating: floating) else { return usable.integral }
         let spacing = TabBarSettings.spacing
         return switch self.bar.position {
         case .top:
@@ -97,9 +98,9 @@ struct TabsLayout: Equatable, Sendable {
     }
 
     /// Only the focused tab has a frame; the others are hidden.
-    func frames(in bounds: CGRect, gaps: LayoutGaps) -> [WindowToken: CGRect] {
+    func frames(in bounds: CGRect, gaps: LayoutGaps, floating: Int = 0) -> [WindowToken: CGRect] {
         guard let focused else { return [:] }
-        return [focused: contentFrame(in: bounds, gaps: gaps)]
+        return [focused: contentFrame(in: bounds, gaps: gaps, floating: floating)]
     }
 
     private func neighbor(_ direction: Direction) -> Int? {

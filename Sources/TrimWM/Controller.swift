@@ -592,12 +592,13 @@ final class WMController {
            world.visible.fullscreen == nil,
            case let .tabs(layout) = world.visible.layout,
            layout.focused.flatMap({ native[$0]?.isOnCurrentSpace }) == true,
-           let frame = layout.barFrame(in: bounds, gaps: config.gaps) {
+           let frame = layout.barFrame(in: bounds, gaps: config.gaps, floating: world.visible.floating.count) {
+            // Floating windows follow the tabs, in the order `focus next` visits them.
             model = TabBarModel(
                 frame: frame,
                 settings: layout.bar,
-                tabs: layout.windows.map {
-                    TabBarTab(window: $0, title: native[$0]?.title ?? "", isActive: $0 == layout.focused)
+                tabs: world.visible.windows.map {
+                    TabBarTab(window: $0, title: native[$0]?.title ?? "", isActive: $0 == world.visible.focused)
                 },
                 border: config.border
             )
