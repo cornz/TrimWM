@@ -4,7 +4,6 @@ set $mod alt
 workspace-count 10
 gaps inner 0
 gaps outer 0
-autotile split-ratio 1.0
 niri single-window-full-width true
 tabs position top
 tabs autohide false
@@ -25,8 +24,6 @@ bindsym $mod+Shift+k move down
 bindsym $mod+Shift+l move up
 bindsym $mod+Shift+; move right
 
-bindsym $mod+h split horizontal
-bindsym $mod+v split vertical
 bindsym $mod+f fullscreen
 bindsym $mod+w layout niri
 bindsym $mod+Shift+e layout autotile

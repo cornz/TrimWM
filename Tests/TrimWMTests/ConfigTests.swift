@@ -41,7 +41,6 @@ final class ConfigTests: XCTestCase {
         for_window [app_id="com.apple.Safari"] floating disable
         """)
         XCTAssertEqual(config.gaps, .init(inner: 4, outer: 8))
-        XCTAssertEqual(config.splitRatio, 1.1)
         XCTAssertFalse(config.niriSingleWindowFullWidth)
         XCTAssertFalse(config.startAtLogin)
         XCTAssertEqual(config.border, BorderStyle(color: .rgba(0x33, 0x66, 0xcc, 0x80), width: 3, radius: 12))
@@ -59,7 +58,7 @@ final class ConfigTests: XCTestCase {
         let cases: [(String, WMCommand)] = [
             ("focus next", .focusNext), ("move right", .move(.right)), ("resize up -50", .resize(.up, -50)),
             ("workspace 10", .workspace(10)), ("move-to-workspace 2 follow", .moveToWorkspace(2, follow: true)),
-            ("layout niri", .layout(.niri)), ("split vertical", .split(.vertical)), ("balance-sizes", .balance),
+            ("layout niri", .layout(.niri)), ("split vertical", .nop), ("balance-sizes", .balance),
             ("consume left", .consume(.left)), ("expel right", .expel(.right)), ("center-column", .centerColumn),
             ("set-column-width 75", .setColumnWidth(0.75)), ("floating toggle", .floating(.toggle)),
             ("fullscreen", .fullscreen), ("mode resize", .mode("resize")), ("reload", .reload),

@@ -11,43 +11,6 @@ indirect enum BSPNode: Equatable, Sendable {
         }
     }
 
-    func replacing(_ target: WindowToken, with replacement: BSPNode) -> BSPNode {
-        switch self {
-        case let .leaf(window): window == target ? replacement : self
-        case let .split(axis, ratio, first, second):
-            .split(
-                axis: axis,
-                ratio: ratio,
-                first: first.replacing(target, with: replacement),
-                second: second.replacing(target, with: replacement)
-            )
-        }
-    }
-
-    func removing(_ target: WindowToken) -> BSPNode? {
-        switch self {
-        case let .leaf(window): window == target ? nil : self
-        case let .split(axis, ratio, first, second):
-            switch (first.removing(target), second.removing(target)) {
-            case (nil, nil): nil
-            case let (remaining?, nil), let (nil, remaining?): remaining
-            case let (left?, right?): .split(axis: axis, ratio: ratio, first: left, second: right)
-            }
-        }
-    }
-
-    /// The split that holds `window` as a direct child, seen from the window.
-    func vacancy(of window: WindowToken) -> BSPVacancy? {
-        guard case let .split(_, _, first, second) = self else { return nil }
-        if first == .leaf(window) {
-            return BSPVacancy(sibling: Set(second.windows), isFirst: true)
-        }
-        if second == .leaf(window) {
-            return BSPVacancy(sibling: Set(first.windows), isFirst: false)
-        }
-        return first.vacancy(of: window) ?? second.vacancy(of: window)
-    }
-
     func swapping(_ firstWindow: WindowToken, _ secondWindow: WindowToken) -> BSPNode {
         switch self {
         case let .leaf(window):
@@ -196,16 +159,9 @@ struct BSPReflow: Equatable, Sendable {
     let fitted: BSPNode
 }
 
-/// Where a removed window sat: beside `sibling`, on one side of a split.
-struct BSPVacancy: Equatable, Sendable {
-    let sibling: Set<WindowToken>
-    let isFirst: Bool
-}
-
 struct BSPLayout: Equatable, Sendable {
     private(set) var root: BSPNode?
     private(set) var focused: WindowToken?
-    var nextSplit: SplitAxis?
     /// The tree before it was reflowed to fit. Minimums learned from an app
     /// that applied a resize late are forgotten again, so the tree returns
     /// once it fits, unless it changed since the reflow.
@@ -213,28 +169,53 @@ struct BSPLayout: Equatable, Sendable {
 
     var windows: [WindowToken] { root?.windows ?? [] }
 
-    mutating func insert(_ window: WindowToken, in bounds: CGRect, gaps: LayoutGaps, splitRatio: CGFloat) {
-        guard let root else {
-            self.root = .leaf(window)
-            focused = window
-            return
-        }
-        let target = focused!
-        let targetFrame = frames(in: bounds, gaps: gaps)[target]!
-        let automatic: SplitAxis = targetFrame.height > targetFrame.width / max(0.01, splitRatio) ? .vertical : .horizontal
-        let axis = nextSplit ?? automatic
-        nextSplit = nil
-        self.root = root.replacing(target, with: .split(axis: axis, ratio: 0.5, first: .leaf(target), second: .leaf(window)))
+    /// Adds `window` to the grid. The tree is always `grid` of its windows,
+    /// so the shape depends only on their count; the window splits the one
+    /// tile that grid needs split, and every other window keeps its tile.
+    mutating func insert(_ window: WindowToken) {
+        var order = windows
+        order.insert(window, at: Self.slot(joining: order.count))
+        root = Self.grid(order[...])
         focused = window
     }
 
+    /// Removes `window` and gives its tile to the window that joined last in
+    /// grid order, so at most that one window moves.
     mutating func remove(_ window: WindowToken) {
-        let vacancy = root?.vacancy(of: window)
-        root = root?.removing(window)
+        var order = windows
+        guard let index = order.firstIndex(of: window) else { return }
+        let last = Self.slot(joining: order.count - 1)
+        let moved = order[last]
+        order[index] = moved
+        order.remove(at: last)
+        root = order.isEmpty ? nil : Self.grid(order[...])
         guard focused == window else { return }
-        // Focus the window that grows into the freed space, next to it.
-        let neighbours = root?.windows.filter(vacancy?.sibling.contains ?? { _ in false }) ?? []
-        focused = (vacancy?.isFirst == true ? neighbours.first : neighbours.last) ?? root?.windows.last
+        // Focus the window that took the freed tile, or the one that grew.
+        focused = moved != window ? moved : (last > 0 ? order[last - 1] : nil)
+    }
+
+    /// Halves the area evenly and alternately: side by side first, then each
+    /// half top and bottom, then each quarter side by side again. Odd counts
+    /// give the second half the extra window, so no tile ever spans both
+    /// columns and up to eight windows sit in two rows.
+    static func grid(_ windows: ArraySlice<WindowToken>, axis: SplitAxis = .horizontal) -> BSPNode {
+        guard windows.count > 1 else { return .leaf(windows.first!) }
+        let middle = windows.startIndex + windows.count / 2
+        let next: SplitAxis = axis == .horizontal ? .vertical : .horizontal
+        return .split(
+            axis: axis,
+            ratio: 0.5,
+            first: grid(windows[..<middle], axis: next),
+            second: grid(windows[middle...], axis: next)
+        )
+    }
+
+    /// The index in the window order of `grid` with `count` windows at which
+    /// one more window joins: right after the window whose tile it splits.
+    static func slot(joining count: Int) -> Int {
+        guard count > 1 else { return count }
+        let half = count / 2
+        return count.isMultiple(of: 2) ? half + slot(joining: count - half) : slot(joining: half)
     }
 
     mutating func focus(_ window: WindowToken) {

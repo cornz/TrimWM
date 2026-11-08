@@ -490,7 +490,7 @@ final class WMController {
                 let workspace = min(config.workspaceCount, max(1, rule?.workspace ?? world.visibleWorkspace))
                 let floating = window.disposition == .floating || rule?.floating == true
                 world.add(window.token, to: workspace, floating: floating ? window.frame : nil,
-                          bounds: bounds, gaps: config.gaps, splitRatio: config.splitRatio,
+                          bounds: bounds, gaps: config.gaps,
                           minimumSizes: minimumSizes)
             }
             acceptFloatingFrame(window)
@@ -673,7 +673,6 @@ final class WMController {
                     currentFrame: frame,
                     bounds: bounds,
                     gaps: config.gaps,
-                    splitRatio: config.splitRatio,
                     minimumSizes: minimumSizes
                 )
                 applyLayout()
@@ -684,12 +683,10 @@ final class WMController {
                 to: mode,
                 bounds: bounds,
                 gaps: config.gaps,
-                splitRatio: config.splitRatio,
                 minimumSizes: minimumSizes
             )
             world.setNiriSingleWindowFullWidth(config.niriSingleWindowFullWidth)
             applyLayout()
-        case let .split(axis): world.setNextSplit(axis)
         case .balance: world.balanceVisible(); applyLayout()
         case let .consume(direction):
             synchronizeVisibleCommandFocus()
@@ -714,7 +711,6 @@ final class WMController {
                         frame: frame,
                         bounds: bounds,
                         gaps: config.gaps,
-                        splitRatio: config.splitRatio,
                         minimumSizes: minimumSizes
                     )
                     applyLayout()
@@ -930,7 +926,6 @@ final class WMController {
     workspace-count 10
     gaps inner 0
     gaps outer 0
-    autotile split-ratio 1.0
     niri single-window-full-width true
     tabs position top
     tabs autohide false
@@ -949,8 +944,6 @@ final class WMController {
     bindsym $mod+Shift+k move down
     bindsym $mod+Shift+l move up
     bindsym $mod+Shift+; move right
-    bindsym $mod+h split horizontal
-    bindsym $mod+v split vertical
     bindsym $mod+f fullscreen
     bindsym $mod+w layout niri
     bindsym $mod+Shift+e layout autotile

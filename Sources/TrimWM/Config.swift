@@ -7,7 +7,7 @@ enum WMCommand: Equatable, Sendable {
     case focus(Direction), focusNext, move(Direction)
     case resize(Direction, CGFloat)
     case workspace(Int), moveToWorkspace(Int, follow: Bool)
-    case layout(LayoutMode), split(SplitAxis), balance
+    case layout(LayoutMode), balance
     case consume(Direction), expel(Direction), centerColumn, setColumnWidth(CGFloat)
     case floating(ToggleValue), fullscreen
     case mode(String), reload, execute(String), nop
@@ -41,7 +41,6 @@ struct BorderStyle: Equatable, Sendable {
 struct WMConfig: Equatable, Sendable {
     var workspaceCount = 10
     var gaps = LayoutGaps()
-    var splitRatio: CGFloat = 1.0
     var niriSingleWindowFullWidth = true
     var tabs = TabBarSettings()
     var focusFollowsMouse = true
@@ -143,8 +142,8 @@ enum ConfigParser {
                 else if fields[1] == "outer" { config.gaps.outer = value }
                 else { throw ConfigError.line(number, "gaps must be inner or outer") }
             case "autotile":
-                guard fields.count == 3, fields[1] == "split-ratio", let value = Double(fields[2]), value.isFinite, value > 0 else { throw ConfigError.line(number, "invalid split ratio") }
-                config.splitRatio = value
+                // BSP no longer splits by aspect ratio; older files still load.
+                guard fields.count == 3, fields[1] == "split-ratio", Double(fields[2]).map({ $0.isFinite && $0 > 0 }) == true else { throw ConfigError.line(number, "invalid split ratio") }
             case "niri":
                 guard fields.count == 3,
                       fields[1] == "single-window-full-width",
@@ -237,7 +236,8 @@ enum ConfigParser {
         case "workspace": guard fields.count == 2, let value = Int(fields[1]) else { throw ConfigError.line(line, "invalid workspace") }; return .workspace(value)
         case "move-to-workspace": guard fields.count == 2 || (fields.count == 3 && fields[2] == "follow"), let value = Int(fields[1]) else { throw ConfigError.line(line, "invalid target workspace") }; return .moveToWorkspace(value, follow: fields.count == 3)
         case "layout": guard fields.count == 2, let value = LayoutMode(rawValue: fields[1]) else { throw ConfigError.line(line, "invalid layout") }; return .layout(value)
-        case "split": guard fields.count == 2, let value = SplitAxis(rawValue: fields[1]) else { throw ConfigError.line(line, "invalid split") }; return .split(value)
+        // BSP tiles have a fixed shape now; older bindings still load and do nothing.
+        case "split": guard fields.count == 2, SplitAxis(rawValue: fields[1]) != nil else { throw ConfigError.line(line, "invalid split") }; return .nop
         case "balance-sizes": guard fields.count == 1 else { throw ConfigError.line(line, "invalid balance-sizes") }; return .balance
         case "consume": guard fields.count == 2 else { throw ConfigError.line(line, "invalid consume") }; let value = try direction(); guard value == .left || value == .right else { throw ConfigError.line(line, "consume direction must be left or right") }; return .consume(value)
         case "expel": guard fields.count == 2 else { throw ConfigError.line(line, "invalid expel") }; let value = try direction(); guard value == .left || value == .right else { throw ConfigError.line(line, "expel direction must be left or right") }; return .expel(value)

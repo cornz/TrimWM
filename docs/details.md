@@ -12,7 +12,7 @@ and browser-style tabs.
 - Deliberately smaller than OmniWM and more layout-focused than AeroSpace
 
 TrimWM is a small, local tiling window manager for Apple Silicon Macs running
-macOS 26 or later. It has three layouts: i3-style BSP autotiling, a minimal
+macOS 26 or later. It has three layouts: grid-style BSP autotiling, a minimal
 Niri-style scrolling-column layout, and browser-style tabs. It intentionally
 has no animations,
 session restore, network access, external packages, or settings window.
@@ -158,10 +158,10 @@ security issues should follow [SECURITY.md](../SECURITY.md).
 TrimWM is an independent implementation inspired by the responsiveness and
 per-process Accessibility architecture of
 [OmniWM](https://github.com/BarutSRB/OmniWM), the tree workflow of
-[i3](https://i3wm.org/), the automatic split rule from
-[nwg-piotr/autotiling](https://github.com/nwg-piotr/autotiling), and the
+[i3](https://i3wm.org/), the grid of
+[river-bsp-layout](https://github.com/areif-dev/river-bsp-layout), and the
 scrolling-column interaction model of [niri](https://github.com/YaLTeR/niri).
-No OmniWM, AeroSpace, i3, autotiling, or niri source code is included.
+No OmniWM, AeroSpace, i3, river-bsp-layout, or niri source code is included.
 
 The WindowServer focus border and window event handling are adapted from
 [dinky](https://github.com/mikker/Dinky) under its MIT license, which

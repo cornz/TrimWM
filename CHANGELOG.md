@@ -5,6 +5,21 @@ sections follow the concise release-note style used by AeroSpace.
 
 ## [Unreleased]
 
+## [0.10.0] — 8 November 2026
+
+Changes
+
+- Tile BSP workspaces in a fixed grid: two columns, then two rows, then each
+  quarter split side by side, so up to eight windows sit in two rows. The
+  shape depends only on how many windows are open, not on focus, and no tile
+  spans both columns. A new window splits the one tile the grid needs split,
+  and closing a window moves at most one other window. Before, a new window
+  halved the focused one by its aspect ratio, and closing the left window of
+  three left two full-width rows.
+- Drop `split horizontal` and `split vertical` from the default bindings
+  (`Option+H/V`). Existing bindings and `autotile split-ratio` still load
+  and do nothing.
+
 ## [0.9.7] — 30 October 2026
 
 Changes

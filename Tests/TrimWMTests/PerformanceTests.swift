@@ -10,7 +10,7 @@ final class PerformanceTests: XCTestCase {
         var niri = NiriLayout()
         for id in 1...100 {
             let window = WindowToken(pid: 1, id: CGWindowID(id))
-            bsp.insert(window, in: bounds, gaps: .init(), splitRatio: 1)
+            bsp.insert(window)
             niri.insert(window)
         }
         XCTAssertLessThan(p99 { _ = bsp.frames(in: bounds, gaps: .init(inner: 4, outer: 4)) }, 0.002)
@@ -21,7 +21,7 @@ final class PerformanceTests: XCTestCase {
         var bsp = BSPLayout()
         var niri = NiriLayout()
         let windows = (1...100).map { WindowToken(pid: 2, id: CGWindowID($0)) }
-        for window in windows { bsp.insert(window, in: bounds, gaps: .init(), splitRatio: 1); niri.insert(window) }
+        for window in windows { bsp.insert(window); niri.insert(window) }
         for index in 0..<500 {
             let window = windows[(index * 37) % windows.count]
             bsp.focus(window)

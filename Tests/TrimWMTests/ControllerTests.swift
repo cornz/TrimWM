@@ -222,7 +222,6 @@ final class ControllerTests: XCTestCase {
         harness.controller.execute(.move(.right))
         harness.controller.execute(.resize(.right, 50))
         harness.controller.execute(.balance)
-        harness.controller.execute(.split(.vertical))
 
         XCTAssertEqual(harness.controller.world.visible.layout.mode, .niri)
         XCTAssertFalse(harness.windowSystem.focused.isEmpty)

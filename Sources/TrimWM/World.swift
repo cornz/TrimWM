@@ -29,12 +29,11 @@ enum WorkspaceLayout: Equatable, Sendable {
         _ window: WindowToken,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
         switch self {
         case var .autotile(layout):
-            layout.insert(window, in: bounds, gaps: gaps, splitRatio: splitRatio)
+            layout.insert(window)
             self = .autotile(layout)
         case var .niri(layout):
             layout.insert(window)
@@ -111,11 +110,10 @@ struct WorkspaceState: Equatable, Sendable {
         floating frame: CGRect?,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
         if let frame { floating[window] = frame }
-        else { layout.insert(window, bounds: bounds, gaps: gaps, splitRatio: splitRatio, minimumSizes: minimumSizes) }
+        else { layout.insert(window, bounds: bounds, gaps: gaps, minimumSizes: minimumSizes) }
         focused = window
     }
 
@@ -200,11 +198,10 @@ struct WorkspaceState: Equatable, Sendable {
         currentFrame: CGRect,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
         if floating.removeValue(forKey: window) != nil {
-            layout.insert(window, bounds: bounds, gaps: gaps, splitRatio: splitRatio, minimumSizes: minimumSizes)
+            layout.insert(window, bounds: bounds, gaps: gaps, minimumSizes: minimumSizes)
         } else if layout.windows.contains(window) {
             layout.remove(window)
             floating[window] = currentFrame
@@ -216,7 +213,6 @@ struct WorkspaceState: Equatable, Sendable {
         to mode: LayoutMode,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         tabBar: TabBarSettings = TabBarSettings(),
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
@@ -234,7 +230,7 @@ struct WorkspaceState: Equatable, Sendable {
             layout = .tabs(converted)
         case .autotile:
             var converted = BSPLayout()
-            for window in order { converted.insert(window, in: bounds, gaps: gaps, splitRatio: splitRatio) }
+            for window in order { converted.insert(window) }
             layout = .autotile(converted)
         }
         if let focused { layout.focus(focused) }
@@ -322,7 +318,6 @@ struct World: Equatable, Sendable {
         floating frame: CGRect? = nil,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
         guard workspaces.indices.contains(workspace - 1), self.workspace(of: window) == nil else { return }
@@ -331,7 +326,6 @@ struct World: Equatable, Sendable {
             floating: frame,
             bounds: bounds,
             gaps: gaps,
-            splitRatio: splitRatio,
             minimumSizes: minimumSizes
         )
     }
@@ -377,7 +371,6 @@ struct World: Equatable, Sendable {
         currentFrame: CGRect,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
         guard let source = workspace(of: window), workspaces.indices.contains(target - 1), source != target else {
@@ -391,7 +384,6 @@ struct World: Equatable, Sendable {
             floating: wasFloating ? currentFrame : nil,
             bounds: bounds,
             gaps: gaps,
-            splitRatio: splitRatio,
             minimumSizes: minimumSizes
         )
         if follow { visibleWorkspace = target }
@@ -401,14 +393,12 @@ struct World: Equatable, Sendable {
         to mode: LayoutMode,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
         workspaces[visibleWorkspace - 1].changeLayout(
             to: mode,
             bounds: bounds,
             gaps: gaps,
-            splitRatio: splitRatio,
             tabBar: tabBar,
             minimumSizes: minimumSizes
         )
@@ -553,12 +543,6 @@ struct World: Equatable, Sendable {
         workspaces[visibleWorkspace - 1] = workspace
     }
 
-    mutating func setNextSplit(_ axis: SplitAxis) {
-        guard case var .autotile(layout) = workspaces[visibleWorkspace - 1].layout else { return }
-        layout.nextSplit = axis
-        workspaces[visibleWorkspace - 1].layout = .autotile(layout)
-    }
-
     mutating func balanceVisible() {
         guard case var .autotile(layout) = workspaces[visibleWorkspace - 1].layout else { return }
         layout.balance()
@@ -636,7 +620,6 @@ struct World: Equatable, Sendable {
         frame: CGRect,
         bounds: CGRect,
         gaps: LayoutGaps,
-        splitRatio: CGFloat,
         minimumSizes: [WindowToken: CGSize] = [:]
     ) {
         guard let workspace = workspace(of: window) else { return }
@@ -645,7 +628,6 @@ struct World: Equatable, Sendable {
             currentFrame: frame,
             bounds: bounds,
             gaps: gaps,
-            splitRatio: splitRatio,
             minimumSizes: minimumSizes
         )
     }

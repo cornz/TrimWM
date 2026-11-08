@@ -20,7 +20,6 @@ leaves the previous configuration active and displays the error in the menu.
 - `Option+1…9/0`: logical workspace 1…10
 - `Option+Shift+1…8`: move and follow
 - `Option+Control+1…8`: move without following
-- `Option+H/V`: force the next BSP split
 - `Option+W`: switch the current workspace to Niri
 - `Option+T`: switch the current workspace to tabs
 - `Option+Shift+E`: switch back to BSP autotiling

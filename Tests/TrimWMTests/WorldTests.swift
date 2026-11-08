@@ -8,8 +8,8 @@ final class WorldTests: XCTestCase {
 
     func testWorkspacesKeepIndependentWindowSets() {
         var world = World()
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(2), to: 2, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.add(token(2), to: 2, bounds: bounds, gaps: gaps)
         XCTAssertEqual(Set(world.visibleFrames(bounds: bounds, gaps: gaps).keys), [token(1)])
         world.switchWorkspace(to: 2)
         XCTAssertEqual(Set(world.visibleFrames(bounds: bounds, gaps: gaps).keys), [token(2)])
@@ -17,10 +17,10 @@ final class WorldTests: XCTestCase {
 
     func testStatusListsOccupiedWorkspacesAndVisibleEmptyWorkspace() {
         var world = World(workspaceCount: 5)
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(2), to: 2, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(3), to: 5, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
+        world.add(token(2), to: 2, bounds: bounds, gaps: gaps)
+        world.add(token(3), to: 5, bounds: bounds, gaps: gaps)
         world.setFullscreen(token(1), enabled: true)
         XCTAssertEqual(world.statusText, "[1NF] 2T 5T")
 
@@ -30,11 +30,11 @@ final class WorldTests: XCTestCase {
 
     func testMoveToWorkspaceCanFollowOrStay() {
         var world = World()
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.move(token(1), to: 3, follow: false, currentFrame: bounds, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.move(token(1), to: 3, follow: false, currentFrame: bounds, bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visibleWorkspace, 1)
         XCTAssertEqual(world.workspace(of: token(1)), 3)
-        world.move(token(1), to: 4, follow: true, currentFrame: bounds, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.move(token(1), to: 4, follow: true, currentFrame: bounds, bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visibleWorkspace, 4)
     }
 
@@ -46,20 +46,18 @@ final class WorldTests: XCTestCase {
             follow: true,
             currentFrame: bounds,
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
         XCTAssertEqual(world.visibleWorkspace, 2)
 
-        world.add(token(1), to: 2, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 2, bounds: bounds, gaps: gaps)
         world.move(
             token(1),
             to: 2,
             follow: true,
             currentFrame: bounds,
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
         XCTAssertEqual(world.workspace(of: token(1)), 2)
 
@@ -69,8 +67,7 @@ final class WorldTests: XCTestCase {
             follow: false,
             currentFrame: bounds,
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
         XCTAssertEqual(world.workspace(of: token(1)), 2)
     }
@@ -80,9 +77,9 @@ final class WorldTests: XCTestCase {
         let visible = WindowToken(pid: 7, id: 1)
         let activeHidden = WindowToken(pid: 8, id: 2)
         let live = WindowToken(pid: 8, id: 3)
-        world.add(visible, to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(activeHidden, to: 2, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(live, to: 2, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(visible, to: 1, bounds: bounds, gaps: gaps)
+        world.add(activeHidden, to: 2, bounds: bounds, gaps: gaps)
+        world.add(live, to: 2, bounds: bounds, gaps: gaps)
 
         XCTAssertEqual(
             CommandTargetResolver.resolve(
@@ -105,33 +102,33 @@ final class WorldTests: XCTestCase {
 
     func testFloatingTogglePreservesFrameAndReturnsToLayout() {
         var workspace = WorkspaceState()
-        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps)
         let frame = CGRect(x: 100, y: 100, width: 300, height: 200)
-        workspace.toggleFloating(token(1), currentFrame: frame, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.toggleFloating(token(1), currentFrame: frame, bounds: bounds, gaps: gaps)
         XCTAssertEqual(workspace.floating[token(1)], frame)
         XCTAssertTrue(workspace.layout.windows.isEmpty)
-        workspace.toggleFloating(token(1), currentFrame: frame, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.toggleFloating(token(1), currentFrame: frame, bounds: bounds, gaps: gaps)
         XCTAssertNil(workspace.floating[token(1)])
         XCTAssertEqual(workspace.layout.windows, [token(1)])
     }
 
     func testLayoutConversionPreservesCanonicalOrderAndFloatingWindows() {
         var workspace = WorkspaceState()
-        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.add(token(2), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.add(token(3), floating: CGRect(x: 1, y: 2, width: 3, height: 4), bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.changeLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps)
+        workspace.add(token(2), floating: nil, bounds: bounds, gaps: gaps)
+        workspace.add(token(3), floating: CGRect(x: 1, y: 2, width: 3, height: 4), bounds: bounds, gaps: gaps)
+        workspace.changeLayout(to: .niri, bounds: bounds, gaps: gaps)
         XCTAssertEqual(workspace.layout.windows, [token(1), token(2)])
         XCTAssertNotNil(workspace.floating[token(3)])
-        workspace.changeLayout(to: .autotile, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.changeLayout(to: .autotile, bounds: bounds, gaps: gaps)
         XCTAssertEqual(workspace.layout.windows, [token(1), token(2)])
     }
 
     func testFullscreenExclusivelyShowsFocusedWindowInNiri() {
         var workspace = WorkspaceState()
-        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.add(token(2), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.changeLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps)
+        workspace.add(token(2), floating: nil, bounds: bounds, gaps: gaps)
+        workspace.changeLayout(to: .niri, bounds: bounds, gaps: gaps)
         let tiled = workspace.frames(bounds: bounds, gaps: gaps)
         workspace.fullscreen = token(1)
         XCTAssertEqual(workspace.frames(bounds: bounds, gaps: gaps), [token(1): bounds])
@@ -146,15 +143,14 @@ final class WorldTests: XCTestCase {
         let sameApplicationTiledWindow = WindowToken(pid: 7, id: 3)
         let unrelated = WindowToken(pid: 8, id: 4)
         let overlayFrame = CGRect(x: 200, y: 150, width: 300, height: 240)
-        workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.add(sameApplicationTiledWindow, floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.add(overlay, floating: overlayFrame, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps)
+        workspace.add(sameApplicationTiledWindow, floating: nil, bounds: bounds, gaps: gaps)
+        workspace.add(overlay, floating: overlayFrame, bounds: bounds, gaps: gaps)
         workspace.add(
             unrelated,
             floating: CGRect(x: 50, y: 50, width: 200, height: 200),
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
 
         workspace.fullscreen = fullscreen
@@ -170,9 +166,9 @@ final class WorldTests: XCTestCase {
             var workspace = WorkspaceState()
             let fullscreen = WindowToken(pid: 7, id: 1)
             let otherApplication = WindowToken(pid: 8, id: 2)
-            workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-            workspace.add(otherApplication, floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-            workspace.changeLayout(to: mode, bounds: bounds, gaps: gaps, splitRatio: 1)
+            workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps)
+            workspace.add(otherApplication, floating: nil, bounds: bounds, gaps: gaps)
+            workspace.changeLayout(to: mode, bounds: bounds, gaps: gaps)
             workspace.fullscreen = fullscreen
 
             workspace.setFocus(otherApplication, bounds: bounds, gaps: gaps)
@@ -190,13 +186,12 @@ final class WorldTests: XCTestCase {
         var workspace = WorkspaceState()
         let fullscreen = WindowToken(pid: 7, id: 1)
         let overlay = WindowToken(pid: 7, id: 2)
-        workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps)
         workspace.add(
             overlay,
             floating: CGRect(x: 100, y: 100, width: 300, height: 200),
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
         workspace.fullscreen = fullscreen
 
@@ -211,14 +206,13 @@ final class WorldTests: XCTestCase {
         let fullscreen = WindowToken(pid: 7, id: 1)
         let tiled = WindowToken(pid: 8, id: 2)
         let overlay = WindowToken(pid: 7, id: 3)
-        workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
-        workspace.add(tiled, floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(fullscreen, floating: nil, bounds: bounds, gaps: gaps)
+        workspace.add(tiled, floating: nil, bounds: bounds, gaps: gaps)
         workspace.add(
             overlay,
             floating: CGRect(x: 200, y: 150, width: 300, height: 240),
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
         let normalFrames = workspace.frames(bounds: bounds, gaps: gaps)
 
@@ -230,13 +224,12 @@ final class WorldTests: XCTestCase {
 
     func testStaleFullscreenWindowFallsBackToNormalLayout() {
         var workspace = WorkspaceState()
-        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps)
         workspace.add(
             token(2),
             floating: CGRect(x: 100, y: 100, width: 300, height: 200),
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
         let normalFrames = workspace.frames(bounds: bounds, gaps: gaps)
 
@@ -247,8 +240,8 @@ final class WorldTests: XCTestCase {
 
     func testDirectionalFocusMoveAndResizeIncludeFloatingWindows() {
         var world = World(workspaceCount: 1)
-        world.add(token(1), to: 1, bounds: bounds, gaps: .init(), splitRatio: 1)
-        world.add(token(2), to: 1, floating: CGRect(x: 700, y: 100, width: 200, height: 200), bounds: bounds, gaps: .init(), splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: .init())
+        world.add(token(2), to: 1, floating: CGRect(x: 700, y: 100, width: 200, height: 200), bounds: bounds, gaps: .init())
         world.focus(token(1), bounds: bounds, gaps: .init())
         world.focus(.right, bounds: bounds, gaps: .init())
         XCTAssertEqual(world.visible.focused, token(2))
@@ -259,19 +252,19 @@ final class WorldTests: XCTestCase {
 
     func testNiriInsertionAndLayoutConversionRevealFocusedColumn() {
         var workspace = WorkspaceState()
-        for id in 1...3 { workspace.add(token(CGWindowID(id)), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1) }
-        workspace.changeLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        for id in 1...3 { workspace.add(token(CGWindowID(id)), floating: nil, bounds: bounds, gaps: gaps) }
+        workspace.changeLayout(to: .niri, bounds: bounds, gaps: gaps)
         XCTAssertTrue(workspace.frames(bounds: bounds, gaps: gaps)[token(3)]!.intersects(bounds))
 
-        workspace.add(token(4), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(4), floating: nil, bounds: bounds, gaps: gaps)
         XCTAssertEqual(workspace.focused, token(4))
         XCTAssertTrue(workspace.frames(bounds: bounds, gaps: gaps)[token(4)]!.intersects(bounds))
     }
 
     func testNiriConsumeExpelAndWidthKeepFocusedColumnVisible() {
         var world = World(workspaceCount: 1)
-        for id in 1...4 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1) }
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        for id in 1...4 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps) }
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
         world.consume(.left, bounds: bounds, gaps: gaps)
         world.expel(.right, bounds: bounds, gaps: gaps)
         world.setColumnWidth(1, bounds: bounds, gaps: gaps)
@@ -280,9 +273,9 @@ final class WorldTests: XCTestCase {
 
     func testNiriVerticalResizeChangesFocusedStackRow() {
         var world = World(workspaceCount: 1)
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(2), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.add(token(2), to: 1, bounds: bounds, gaps: gaps)
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
         world.consume(.left, bounds: bounds, gaps: gaps)
         let before = world.visibleFrames(bounds: bounds, gaps: gaps)[token(2)]!
         world.resizeFocused(.up, pixels: -60, bounds: bounds)
@@ -293,15 +286,16 @@ final class WorldTests: XCTestCase {
 
     func testEveryNiriFocusEntryPointRevealsTheFocusedColumn() {
         var world = World(workspaceCount: 1)
-        for id in 1...4 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1) }
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        for id in 1...4 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps) }
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
 
         world.focus(token(1), bounds: bounds, gaps: gaps)
         XCTAssertTrue(world.visibleFrames(bounds: bounds, gaps: gaps)[token(1)]!.intersects(bounds))
 
+        let next = world.visible.layout.windows[1]
         world.focusNext(bounds: bounds, gaps: gaps)
-        XCTAssertEqual(world.visible.focused, token(2))
-        XCTAssertTrue(world.visibleFrames(bounds: bounds, gaps: gaps)[token(2)]!.intersects(bounds))
+        XCTAssertEqual(world.visible.focused, next)
+        XCTAssertTrue(world.visibleFrames(bounds: bounds, gaps: gaps)[next]!.intersects(bounds))
 
         world.focusIfVisible(token(4), bounds: bounds, gaps: gaps)
         XCTAssertTrue(world.visibleFrames(bounds: bounds, gaps: gaps)[token(4)]!.intersects(bounds))
@@ -309,8 +303,8 @@ final class WorldTests: XCTestCase {
 
     func testNiriDirectionalFocusUsesColumnsAndRowsRatherThanGlobalGeometry() {
         var world = World(workspaceCount: 1)
-        for id in 1...3 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1) }
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        for id in 1...3 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps) }
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
         world.focus(token(2), bounds: bounds, gaps: gaps)
         world.consume(.left, bounds: bounds, gaps: gaps)
         world.focus(token(3), bounds: bounds, gaps: gaps)
@@ -326,8 +320,8 @@ final class WorldTests: XCTestCase {
 
     func testRepeatedOrFloatingFocusDoesNotCancelNiriCentering() {
         var world = World(workspaceCount: 1)
-        for id in 1...3 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1) }
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        for id in 1...3 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps) }
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
         world.focus(token(1), bounds: bounds, gaps: gaps)
         world.centerColumn(bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visibleFrames(bounds: bounds, gaps: gaps)[token(1)]?.midX, bounds.midX)
@@ -340,8 +334,7 @@ final class WorldTests: XCTestCase {
             to: 1,
             floating: CGRect(x: 100, y: 100, width: 200, height: 200),
             bounds: bounds,
-            gaps: gaps,
-            splitRatio: 1
+            gaps: gaps
         )
         world.focusIfVisible(token(4), bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visibleFrames(bounds: bounds, gaps: gaps)[token(1)]?.midX, bounds.midX)
@@ -349,9 +342,9 @@ final class WorldTests: XCTestCase {
 
     func testFocusNextWrapsAndFocusIfVisibleNeverChangesWorkspace() {
         var world = World(workspaceCount: 2)
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(2), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(3), to: 2, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.add(token(2), to: 1, bounds: bounds, gaps: gaps)
+        world.add(token(3), to: 2, bounds: bounds, gaps: gaps)
         world.focus(token(1), bounds: bounds, gaps: gaps)
         world.focusNext(bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visible.focused, token(2))
@@ -364,8 +357,8 @@ final class WorldTests: XCTestCase {
 
     func testNativeApplicationFocusSwitchesToWindowsWorkspace() {
         var world = World(workspaceCount: 3)
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(2), to: 3, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.add(token(2), to: 3, bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visibleWorkspace, 1)
 
         world.focus(token(2), bounds: bounds, gaps: gaps)
@@ -377,16 +370,15 @@ final class WorldTests: XCTestCase {
 
     func testTiledCommandsCoverBothLayoutsAndRemoval() {
         var world = World(workspaceCount: 1)
-        for id in 1...3 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1) }
+        for id in 1...3 { world.add(token(CGWindowID(id)), to: 1, bounds: bounds, gaps: gaps) }
         let before = world.visibleFrames(bounds: bounds, gaps: gaps)
         world.focus(token(1), bounds: bounds, gaps: gaps)
         world.moveFocused(.right, bounds: bounds, gaps: gaps)
         world.resizeFocused(.right, pixels: 100, bounds: bounds)
         world.balanceVisible()
-        world.setNextSplit(.vertical)
         XCTAssertNotEqual(world.visibleFrames(bounds: bounds, gaps: gaps), before)
 
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
         world.focus(.right, bounds: bounds, gaps: gaps)
         world.moveFocused(.left, bounds: bounds, gaps: gaps)
         world.resizeFocused(.right, pixels: 100, bounds: bounds)
@@ -398,8 +390,8 @@ final class WorldTests: XCTestCase {
 
     func testMouseMoveRejectsMissingWindowsAndSwapsBothLayoutModes() {
         var world = World(workspaceCount: 1)
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(2), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.add(token(2), to: 1, bounds: bounds, gaps: gaps)
         let initial = world.visibleFrames(bounds: bounds, gaps: gaps)
 
         world.moveTiledItem(
@@ -424,7 +416,7 @@ final class WorldTests: XCTestCase {
         )
         XCTAssertEqual(world.visibleFrames(bounds: bounds, gaps: gaps)[token(1)], initial[token(2)])
 
-        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
         world.moveTiledItem(
             containing: token(1),
             to: token(2),
@@ -440,7 +432,7 @@ final class WorldTests: XCTestCase {
         empty.reflowVisibleToFit(bounds: bounds, gaps: gaps, minimumSizes: [:])
         XCTAssertTrue(empty.visible.windows.isEmpty)
 
-        empty.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps, splitRatio: 1)
+        empty.changeVisibleLayout(to: .niri, bounds: bounds, gaps: gaps)
         empty.reflowVisibleToFit(bounds: bounds, gaps: gaps, minimumSizes: [:])
         XCTAssertEqual(empty.visible.layout.mode, .niri)
 
@@ -448,8 +440,7 @@ final class WorldTests: XCTestCase {
         let largeBounds = CGRect(x: 0, y: 0, width: 1920, height: 972)
         var world = World(workspaceCount: 1)
         for window in windows {
-            world.setNextSplit(.vertical)
-            world.add(window, to: 1, bounds: largeBounds, gaps: gaps, splitRatio: 1)
+            world.add(window, to: 1, bounds: largeBounds, gaps: gaps)
         }
         let minimums = [
             windows[0]: CGSize(width: 1, height: 1),
@@ -487,7 +478,7 @@ final class WorldTests: XCTestCase {
         world.setColumnWidth(0.5, bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visibleWorkspace, 1)
 
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
         world.setFullscreen(token(1), enabled: true)
         world.remove(token(1))
         XCTAssertNil(world.visible.fullscreen)

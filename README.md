@@ -2,7 +2,7 @@
 
 # TrimWM
 
-A fast, animation-free tiling window manager for macOS with i3-style BSP
+A fast, animation-free tiling window manager for macOS with grid-style BSP
 autotiling, Niri-style scrolling columns, and browser-style tabs.
 
 ```sh
@@ -13,8 +13,9 @@ brew install --cask cornz/tap/trimwm
 
 Each workspace uses one of three layouts and can switch at any time.
 
-**BSP autotiling** (`Option+Shift+E`): every new window splits the focused one,
-i3-style.
+**BSP autotiling** (`Option+Shift+E`): windows fill two columns, then two rows,
+then split each quarter side by side, so the shape depends only on how many
+windows are open.
 
 ![TrimWM arranging three windows with BSP autotiling](Design/Screenshots/trimwm-bsp.png)
 

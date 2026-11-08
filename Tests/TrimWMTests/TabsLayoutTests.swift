@@ -183,11 +183,11 @@ final class TabsLayoutTests: XCTestCase {
     func testStatusGlyphsFollowLayoutTabBarPositionAndFullscreen() {
         var world = World(workspaceCount: 4)
         let gaps = LayoutGaps()
-        world.add(token(1), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(2), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.changeVisibleLayout(to: .tabs, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(3), to: 2, bounds: bounds, gaps: gaps, splitRatio: 1)
-        world.add(token(4), to: 4, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.add(token(1), to: 1, bounds: bounds, gaps: gaps)
+        world.add(token(2), to: 1, bounds: bounds, gaps: gaps)
+        world.changeVisibleLayout(to: .tabs, bounds: bounds, gaps: gaps)
+        world.add(token(3), to: 2, bounds: bounds, gaps: gaps)
+        world.add(token(4), to: 4, bounds: bounds, gaps: gaps)
         world.setFullscreen(token(4), enabled: true)
 
         XCTAssertEqual(world.statusText, "[1B] 2T 4TF")
@@ -211,19 +211,19 @@ final class TabsLayoutTests: XCTestCase {
         let gaps = LayoutGaps()
         var workspace = WorkspaceState()
         XCTAssertFalse(workspace.showsFocusBorder(singleWindow: true))
-        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(1), floating: nil, bounds: bounds, gaps: gaps)
         XCTAssertTrue(workspace.showsFocusBorder(singleWindow: true))
         XCTAssertFalse(workspace.showsFocusBorder(singleWindow: false))
-        workspace.add(token(2), floating: nil, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(2), floating: nil, bounds: bounds, gaps: gaps)
         XCTAssertTrue(workspace.showsFocusBorder(singleWindow: false))
 
         workspace.fullscreen = token(2)
         XCTAssertFalse(workspace.showsFocusBorder(singleWindow: true))
         workspace.fullscreen = nil
 
-        workspace.changeLayout(to: .tabs, bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.changeLayout(to: .tabs, bounds: bounds, gaps: gaps)
         XCTAssertFalse(workspace.showsFocusBorder(singleWindow: true))
-        workspace.add(token(3), floating: CGRect(x: 100, y: 100, width: 300, height: 200), bounds: bounds, gaps: gaps, splitRatio: 1)
+        workspace.add(token(3), floating: CGRect(x: 100, y: 100, width: 300, height: 200), bounds: bounds, gaps: gaps)
         XCTAssertTrue(workspace.showsFocusBorder(singleWindow: false))
     }
 
@@ -231,10 +231,10 @@ final class TabsLayoutTests: XCTestCase {
         var world = World()
         let gaps = LayoutGaps()
         world.setTabBar(TabBarSettings(position: .left, size: 40, autohide: true))
-        for id: CGWindowID in 1...3 { world.add(token(id), to: 1, bounds: bounds, gaps: gaps, splitRatio: 1) }
+        for id: CGWindowID in 1...3 { world.add(token(id), to: 1, bounds: bounds, gaps: gaps) }
         world.focus(token(2), bounds: bounds, gaps: gaps)
 
-        world.changeVisibleLayout(to: .tabs, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.changeVisibleLayout(to: .tabs, bounds: bounds, gaps: gaps)
         guard case let .tabs(layout) = world.visible.layout else { return XCTFail("expected tabs") }
         XCTAssertEqual(layout.windows, [token(1), token(2), token(3)])
         XCTAssertEqual(layout.focused, token(2))
@@ -246,7 +246,7 @@ final class TabsLayoutTests: XCTestCase {
         world.resizeFocused(.right, pixels: 50, bounds: bounds)
         XCTAssertEqual(world.visible.layout.mode, .tabs)
 
-        world.changeVisibleLayout(to: .autotile, bounds: bounds, gaps: gaps, splitRatio: 1)
+        world.changeVisibleLayout(to: .autotile, bounds: bounds, gaps: gaps)
         XCTAssertEqual(world.visible.layout.windows, [token(1), token(2), token(3)])
         XCTAssertEqual(world.visibleFrames(bounds: bounds, gaps: gaps).count, 3)
     }
