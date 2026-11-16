@@ -9,6 +9,8 @@ enum TabBarGeometry {
     static let hideDelay: TimeInterval = 0.3
     /// How close to the bar's outer edge the pointer reveals a hidden bar.
     static let revealDistance: CGFloat = 2
+    /// NSEvent's number of the middle mouse button.
+    static let middleButton = 2
 
     /// The tabs' frames in a flipped view of the given size. In a side rail,
     /// the tabs are squares as wide as the collapsed rail allows, and rows of
@@ -79,6 +81,7 @@ enum TabBarGeometry {
 @MainActor
 final class TabBar {
     var onSelect: ((WindowToken) -> Void)?
+    var onClose: ((WindowToken) -> Void)?
     private let panel: NSPanel
     private let glass = NSGlassEffectView()
     private let view: TabBarView
@@ -116,6 +119,7 @@ final class TabBar {
         glass.contentView = view
         panel.contentView = glass
         view.onSelect = { [weak self] window in self?.onSelect?(window) }
+        view.onClose = { [weak self] window in self?.onClose?(window) }
         view.onHover = { [weak self] inside in self?.hover(inside) }
     }
 
@@ -255,10 +259,13 @@ final class TabBar {
 @MainActor
 final class TabBarView: NSView {
     var onSelect: ((WindowToken) -> Void)?
+    var onClose: ((WindowToken) -> Void)?
     var onHover: ((Bool) -> Void)?
     var model: TabBarModel? { didSet { if model != oldValue { needsDisplay = true } } }
     var isExpanded = false { didSet { if isExpanded != oldValue { needsDisplay = true } } }
     private var hoveredIndex: Int? { didSet { if hoveredIndex != oldValue { needsDisplay = true } } }
+    /// The window whose tab the middle mouse button went down on.
+    private var middlePressed: WindowToken?
     private var icons: [pid_t: NSImage] = [:]
     private var names: [pid_t: String] = [:]
 
@@ -293,6 +300,27 @@ final class TabBarView: NSView {
               let index = TabBarGeometry.index(at: convert(event.locationInWindow, from: nil), in: tabFrames)
         else { return }
         onSelect?(model.tabs[index].window)
+    }
+
+    /// As in a browser, the middle mouse button closes a tab when it is
+    /// released over the tab it went down on.
+    override func otherMouseDown(with event: NSEvent) {
+        middlePressed = event.buttonNumber == TabBarGeometry.middleButton ? window(at: event) : nil
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        defer { middlePressed = nil }
+        guard event.buttonNumber == TabBarGeometry.middleButton,
+              let pressed = middlePressed, window(at: event) == pressed
+        else { return }
+        onClose?(pressed)
+    }
+
+    private func window(at event: NSEvent) -> WindowToken? {
+        guard let model,
+              let index = TabBarGeometry.index(at: convert(event.locationInWindow, from: nil), in: tabFrames)
+        else { return nil }
+        return model.tabs[index].window
     }
 
     private var tabFrames: [CGRect] {

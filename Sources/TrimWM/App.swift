@@ -298,6 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateStatusButton()
         }
         tabBar.onSelect = { [weak controller] window in controller?.selectTab(window) }
+        tabBar.onClose = { [weak controller] window in controller?.closeTab(window) }
         controller.onColumnDragFeedback = { [weak self] active, frame in
             self?.updateColumnDragFeedback(active: active, frame: frame)
         }

@@ -732,6 +732,17 @@ private final class AXContext: @unchecked Sendable {
         }
     }
 
+    /// Presses the window's close button, as a click on it would.
+    func close(_ element: AXUIElement) {
+        let box = AXElementBox(element)
+        queue.async {
+            guard let value = Self.readValue(box.element, kAXCloseButtonAttribute as String),
+                  CFGetTypeID(value) == AXUIElementGetTypeID()
+            else { return }
+            AXUIElementPerformAction(unsafeDowncast(value, to: AXUIElement.self), kAXPressAction as CFString)
+        }
+    }
+
     private func observe(_ element: AXUIElement, id: CGWindowID) {
         guard let observer = stateLock.withLock({ () -> AXObserver? in
             guard !stopped, observedWindows.insert(id).inserted else { return nil }
@@ -1002,6 +1013,11 @@ final class WindowSystem: NSObject {
         skyLight.orderFront(token.id)
         contexts[token.pid]?.focus(window.element)
         cachedMouseSurfaces = nil
+    }
+
+    func close(_ token: WindowToken) {
+        guard let window = windows[token] else { return }
+        contexts[token.pid]?.close(window.element)
     }
 
     func contains(_ token: WindowToken, bundleID: String) -> Bool {

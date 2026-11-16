@@ -864,6 +864,27 @@ final class ControllerTests: XCTestCase {
         XCTAssertEqual(bars.last??.tabs.first(where: \.isActive)?.window, edge)
     }
 
+    func testClosingATabClosesOnlyAManagedWindow() {
+        let harness = makeHarness()
+        let warp = WindowToken(pid: 40, id: 1)
+        let edge = WindowToken(pid: 41, id: 2)
+        harness.controller.start()
+        harness.controller.handle([.windows(40, [snapshot(warp, x: 0)])])
+        harness.controller.handle([.windows(41, [snapshot(edge, x: 500)])])
+        harness.controller.execute(.layout(.tabs))
+        settleWrites(harness)
+
+        harness.controller.closeTab(edge)
+        XCTAssertEqual(harness.windowSystem.closed, [edge])
+
+        harness.controller.closeTab(WindowToken(pid: 99, id: 9))
+        XCTAssertEqual(harness.windowSystem.closed, [edge])
+
+        harness.controller.disable()
+        harness.controller.closeTab(warp)
+        XCTAssertEqual(harness.windowSystem.closed, [edge])
+    }
+
     func testTabBarFollowsConfiguredPositionAndHidesInFullscreen() throws {
         let harness = makeHarness()
         try FileManager.default.createDirectory(at: harness.configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -987,6 +1008,7 @@ private final class FakeWindowSystem: WindowSystemControlling {
     var writes: [(WindowToken, CGRect)] = []
     var syncWrites: [(WindowToken, CGRect)] = []
     var focused: [WindowToken] = []
+    var closed: [WindowToken] = []
     /// When set, write results are held for the test to hand to the controller.
     var writeResult: ((WindowToken, CGRect) -> AXFrameWriteResult)?
     var results: [WMEvent] = []
@@ -1022,6 +1044,7 @@ private final class FakeWindowSystem: WindowSystemControlling {
     }
 
     func focus(_ token: WindowToken) { focused.append(token) }
+    func close(_ token: WindowToken) { closed.append(token) }
     func contains(_ token: WindowToken, bundleID: String) -> Bool {
         contained[token] == bundleID
     }

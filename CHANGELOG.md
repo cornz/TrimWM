@@ -5,6 +5,13 @@ sections follow the concise release-note style used by AeroSpace.
 
 ## [Unreleased]
 
+## [0.10.2] — 16 November 2026
+
+Changes
+
+- Close a window by clicking its tab in the tab bar with the middle mouse
+  button, as in a browser.
+
 ## [0.10.1] — 8 November 2026
 
 Bug fixes

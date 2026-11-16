@@ -65,7 +65,8 @@ keep a single window at its normal column width.
 
 `layout tabs` stacks every window of the workspace in one frame, like tabs in
 a browser: only the active tab is shown, and a tab bar lists them with app
-icon and window title. Click a tab to show it. `focus left/right` and
+icon and window title. Click a tab to show it; click it with the middle mouse
+button to close its window. `focus left/right` and
 `focus up/down` step through the tabs, `focus next` cycles them, and
 `move left/right` reorders them. With a single window the bar is hidden and
 the window gets the whole screen. Floating windows are not tabs: they stay

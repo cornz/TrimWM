@@ -75,6 +75,7 @@ protocol WindowSystemControlling: AnyObject {
     )
     func setFrameSync(_ frame: CGRect, for token: WindowToken) -> Bool
     func focus(_ token: WindowToken)
+    func close(_ token: WindowToken)
     func contains(_ token: WindowToken, bundleID: String) -> Bool
 }
 
@@ -611,6 +612,13 @@ final class WMController {
     /// Shows the tab picked in the tab bar.
     func selectTab(_ window: WindowToken) {
         focusFromMouse(window)
+    }
+
+    /// A tab closed with the middle mouse button, as in a browser, closes its
+    /// window. The window leaves the layout when the app reports it gone.
+    func closeTab(_ window: WindowToken) {
+        guard isEnabled, world.workspace(of: window) != nil else { return }
+        windowSystem.close(window)
     }
 
     /// The border is ordered directly above its target once; after windows
