@@ -5,10 +5,14 @@ sections follow the concise release-note style used by AeroSpace.
 
 ## [Unreleased]
 
-## [0.10.2] — 16 November 2026
+## [0.10.3] — 3 December 2026
 
 Changes
 
+- Disable TrimWM or enable it again with a hotkey, `Option+Shift+P` by
+  default, as with Disable and Enable in the status menu. The command is
+  `tiling toggle`, `tiling enable` or `tiling disable`; while TrimWM is
+  disabled, only these bindings of the default mode stay active.
 - Close a window by clicking its tab in the tab bar with the middle mouse
   button, as in a browser.
 

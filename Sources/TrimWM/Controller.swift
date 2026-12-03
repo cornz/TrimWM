@@ -291,7 +291,11 @@ final class WMController {
     func disable() {
         guard isEnabled || !journal.entries.isEmpty else { return }
         isEnabled = false
-        hotKeys.unregister()
+        do { try registerPausedHotKeys(config) }
+        catch {
+            hotKeys.unregister()
+            lastError = "Hotkeys: \(error)"
+        }
         checkUnavailableHotKeys()
         mouse.stop()
         onFocusBorder?(nil)
@@ -303,6 +307,7 @@ final class WMController {
 
     func quit() {
         disable()
+        hotKeys.unregister()
         windowSystem.stop()
         environment.terminate()
     }
@@ -325,6 +330,7 @@ final class WMController {
                 throw ConfigError.line(1, "workspace-count cannot change while enabled")
             }
             if isEnabled { try hotKeys.register(parsed.bindings["default"] ?? []) }
+            else { try registerPausedHotKeys(parsed) }
             config = parsed
             world.setNiriSingleWindowFullWidth(config.niriSingleWindowFullWidth)
             world.setTabBar(config.tabs)
@@ -341,6 +347,16 @@ final class WMController {
             lastError = String(describing: error)
         }
         publish()
+    }
+
+    /// While disabled, only the default-mode `tiling` bindings stay
+    /// registered, so a hotkey can enable TrimWM again.
+    private func registerPausedHotKeys(_ config: WMConfig) throws {
+        let bindings = (config.bindings["default"] ?? []).filter {
+            if case .tiling = $0.command { true } else { false }
+        }
+        if bindings.isEmpty { hotKeys.unregister() }
+        else { try hotKeys.register(bindings) }
     }
 
     static let hotKeyRetryDelay: TimeInterval = 2
@@ -652,6 +668,14 @@ final class WMController {
 
     func execute(_ command: WMCommand) {
         if command == .reload { reload(); return }
+        if case let .tiling(value) = command {
+            switch value {
+            case .toggle: if isEnabled { disable() } else { enable() }
+            case .enable: enable()
+            case .disable: disable()
+            }
+            return
+        }
         guard isEnabled else { return }
         let bounds = environment.mainScreenBounds()
         switch command {
@@ -745,7 +769,7 @@ final class WMController {
         case let .execute(shellCommand):
             do { try environment.runShell(shellCommand) }
             catch { lastError = String(describing: error); publish() }
-        case .reload, .nop: break
+        case .reload, .tiling, .nop: break
         }
     }
 
@@ -992,6 +1016,7 @@ final class WMController {
     bindsym $mod+Shift+0 balance-sizes
     bindsym $mod+return exec open -a Warp
     bindsym $mod+Shift+c reload
+    bindsym $mod+Shift+p tiling toggle
     bindsym $mod+r mode resize
     mode resize {
         bindsym h resize left -50

@@ -11,6 +11,8 @@ enum WMCommand: Equatable, Sendable {
     case consume(Direction), expel(Direction), centerColumn, setColumnWidth(CGFloat)
     case floating(ToggleValue), fullscreen
     case mode(String), reload, execute(String), nop
+    /// Enables or disables TrimWM like the status menu.
+    case tiling(ToggleValue)
 }
 
 struct Binding: Equatable, Sendable {
@@ -251,6 +253,7 @@ enum ConfigParser {
         case "fullscreen": guard fields.count == 1 else { throw ConfigError.line(line, "invalid fullscreen") }; return .fullscreen
         case "mode": guard fields.count == 2 else { throw ConfigError.line(line, "mode missing") }; return .mode(fields[1])
         case "reload": guard fields.count == 1 else { throw ConfigError.line(line, "invalid reload") }; return .reload
+        case "tiling": guard fields.count == 2, let value = ToggleValue(rawValue: fields[1]) else { throw ConfigError.line(line, "invalid tiling value") }; return .tiling(value)
         case "exec", "launch": guard fields.count > 1 else { throw ConfigError.line(line, "command missing") }; return .execute(fields.dropFirst().joined(separator: " "))
         case "nop": guard fields.count == 1 else { throw ConfigError.line(line, "invalid nop") }; return .nop
         default: throw ConfigError.line(line, "unsupported command \(name)")

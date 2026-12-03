@@ -61,7 +61,7 @@ final class ConfigTests: XCTestCase {
             ("layout niri", .layout(.niri)), ("split vertical", .nop), ("balance-sizes", .balance),
             ("consume left", .consume(.left)), ("expel right", .expel(.right)), ("center-column", .centerColumn),
             ("set-column-width 75", .setColumnWidth(0.75)), ("floating toggle", .floating(.toggle)),
-            ("fullscreen", .fullscreen), ("mode resize", .mode("resize")), ("reload", .reload),
+            ("fullscreen", .fullscreen), ("mode resize", .mode("resize")), ("reload", .reload), ("tiling toggle", .tiling(.toggle)), ("tiling disable", .tiling(.disable)),
             ("launch open -a Warp", .execute("open -a Warp")), ("nop", .nop),
         ]
         for (source, expected) in cases { XCTAssertEqual(try ConfigParser.parseCommand(source), expected, source) }

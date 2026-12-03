@@ -108,7 +108,7 @@ final class ControllerTests: XCTestCase {
         XCTAssertTrue(harness.controller.isEnabled)
         XCTAssertEqual(harness.windowSystem.startCount, 1)
         XCTAssertEqual(harness.windowSystem.rescanCount, 0)
-        XCTAssertEqual(harness.hotKeys.registered.count, 1)
+        XCTAssertEqual(harness.hotKeys.registered.count, 2)
         XCTAssertEqual(harness.mouse.startValues, [true])
         XCTAssertEqual(statuses.last?.0, "[1T]")
         XCTAssertNil(statuses.last?.1)
@@ -116,13 +116,65 @@ final class ControllerTests: XCTestCase {
         harness.controller.disable()
 
         XCTAssertFalse(harness.controller.isEnabled)
-        XCTAssertEqual(harness.hotKeys.unregisterCount, 1)
+        XCTAssertEqual(harness.hotKeys.registered.last, [Binding(chord: "alt+Shift+p", command: .tiling(.toggle))])
         XCTAssertEqual(harness.mouse.stopCount, 1)
         XCTAssertNil(focusFrames.last!)
         XCTAssertEqual(statuses.last?.0, "Paused")
 
         harness.controller.enable()
         XCTAssertEqual(harness.windowSystem.rescanCount, 1)
+    }
+
+    func testTilingHotKeyDisablesAndEnablesAndStaysRegisteredWhilePaused() {
+        let harness = makeHarness()
+        let toggle = Binding(chord: "alt+Shift+p", command: .tiling(.toggle))
+        harness.controller.start()
+
+        XCTAssertTrue(harness.controller.isEnabled)
+        XCTAssertTrue(harness.hotKeys.registered.last?.contains(toggle) == true)
+        XCTAssertGreaterThan(harness.hotKeys.registered.last?.count ?? 0, 1)
+
+        harness.controller.execute(.tiling(.toggle))
+
+        XCTAssertFalse(harness.controller.isEnabled)
+        XCTAssertEqual(harness.hotKeys.registered.last, [toggle])
+        XCTAssertEqual(harness.mouse.stopCount, 1)
+
+        harness.controller.execute(.focusNext)
+        harness.controller.execute(.tiling(.disable))
+        XCTAssertFalse(harness.controller.isEnabled)
+
+        harness.controller.execute(.tiling(.toggle))
+
+        XCTAssertTrue(harness.controller.isEnabled)
+        XCTAssertGreaterThan(harness.hotKeys.registered.last?.count ?? 0, 1)
+
+        harness.controller.execute(.tiling(.enable))
+        XCTAssertTrue(harness.controller.isEnabled)
+        harness.controller.execute(.tiling(.disable))
+        XCTAssertFalse(harness.controller.isEnabled)
+        harness.controller.execute(.tiling(.enable))
+        XCTAssertTrue(harness.controller.isEnabled)
+
+        harness.controller.quit()
+        XCTAssertEqual(harness.hotKeys.unregisterCount, 1)
+    }
+
+    func testReloadWhilePausedRegistersOnlyTilingBindings() throws {
+        let harness = makeHarness(trusted: false)
+        try FileManager.default.createDirectory(at: harness.configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "bindsym alt+x tiling enable\nbindsym alt+y focus next\n"
+            .write(to: harness.configURL, atomically: true, encoding: .utf8)
+
+        harness.controller.start()
+
+        XCTAssertFalse(harness.controller.isEnabled)
+        XCTAssertEqual(harness.hotKeys.registered.last, [Binding(chord: "alt+x", command: .tiling(.enable))])
+
+        try "bindsym alt+y focus next\n".write(to: harness.configURL, atomically: true, encoding: .utf8)
+        harness.controller.reload()
+
+        XCTAssertEqual(harness.hotKeys.unregisterCount, 1)
     }
 
     func testEnableReportsHotKeyAndMouseFailures() {

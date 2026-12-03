@@ -31,6 +31,13 @@ leaves the previous configuration active and displays the error in the menu.
 - `Option+right-drag`: resize the window under the pointer
 - `Option+left-drag`: move a whole Niri column, or swap two BSP window slots
 - `Option+Shift+C`: reload configuration
+- `Option+Shift+P`: disable TrimWM or enable it again, like the status menu
+
+`tiling toggle` disables TrimWM like **Disable** in the status menu: the
+windows return to the frames they had before TrimWM arranged them. Pressing
+the hotkey again enables it. `tiling enable` and `tiling disable` only switch
+in one direction. While TrimWM is disabled, only the `tiling` bindings of the
+default mode stay registered; every other hotkey goes back to the apps.
 
 ## Modifier sides
 
