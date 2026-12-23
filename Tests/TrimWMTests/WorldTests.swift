@@ -483,6 +483,47 @@ final class WorldTests: XCTestCase {
         world.remove(token(1))
         XCTAssertNil(world.visible.fullscreen)
     }
+
+    /// Random operations never lose a window or focus one that is not in view.
+    func testRandomOperationsKeepWindowsAndFocusConsistent() {
+        struct R: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 { s &+= 0x9E3779B97F4A7C15; var z = s; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
+        let b = CGRect(x: 0, y: 25, width: 2560, height: 1409), g = LayoutGaps(inner: 1, outer: 1)
+        let dirs: [Direction] = [.left, .right, .up, .down]
+        var problems: [String: Int] = [:]
+        for seed in 0..<100 as Range<UInt64> {
+            var r = R(s: seed); var w = World(); var known: Set<WindowToken> = []
+            for _ in 0..<200 {
+                let t = WindowToken(pid: Int32.random(in: 1...4, using: &r), id: UInt32.random(in: 1...12, using: &r))
+                let d = dirs.randomElement(using: &r)!
+                let f = CGRect(x: 100, y: 100, width: 500, height: 400)
+                let operation = Int.random(in: 0..<16, using: &r)
+                switch operation {
+                case 0...3: if !known.contains(t) { w.add(t, to: Int.random(in: 1...3, using: &r), floating: Bool.random(using: &r) && Bool.random(using: &r) ? f : nil, bounds: b, gaps: g); known.insert(t) }
+                case 4: w.remove(t); known.remove(t)
+                case 5: w.focus(t, bounds: b, gaps: g)
+                case 6: w.focus(d, bounds: b, gaps: g)
+                case 7: w.focusNext(bounds: b, gaps: g)
+                case 8: w.moveFocused(d, bounds: b, gaps: g)
+                case 9: w.changeVisibleLayout(to: [.autotile, .niri, .tabs].randomElement(using: &r)!, bounds: b, gaps: g)
+                case 10: if known.contains(t) { w.toggleFloating(t, frame: f, bounds: b, gaps: g) }
+                case 11: if w.workspace(of: t) == w.visibleWorkspace { w.focusIfVisible(t, bounds: b, gaps: g); w.setFullscreen(t, enabled: Bool.random(using: &r)) }
+                case 12: w.consume(d, bounds: b, gaps: g); w.expel(d, bounds: b, gaps: g)
+                case 13: w.move(t, to: Int.random(in: 1...3, using: &r), follow: Bool.random(using: &r), currentFrame: f, bounds: b, gaps: g)
+                case 14: w.switchWorkspace(to: Int.random(in: 1...3, using: &r))
+                default: w.resizeFocused(d, pixels: 60, bounds: b); w.reflowVisibleToFit(bounds: b, gaps: g, minimumSizes: [:])
+                }
+                let all = w.workspaces.flatMap(\.windows)
+                if Set(all) != known || all.count != known.count { problems["lost/duplicate", default: 0] += 1 }
+                for s in w.workspaces {
+                    if (s.focused == nil) != s.windows.isEmpty { problems["focus nil mismatch", default: 0] += 1 }
+                    if let x = s.focused, !s.windows.contains(x) { problems["focus foreign", default: 0] += 1 }
+                }
+                if let x = w.visible.focused, let fr = w.visibleFrames(bounds: b, gaps: g)[x] { if !fr.intersects(b) { problems["focused off screen", default: 0] += 1 } }
+                else if w.visible.focused != nil { problems["focus not in view after \(operation)", default: 0] += 1 }
+            }
+        }
+        XCTAssertEqual(problems, [:])
+    }
 }
 
 private func token(_ id: CGWindowID) -> WindowToken { WindowToken(pid: 7, id: id) }

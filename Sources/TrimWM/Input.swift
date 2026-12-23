@@ -1,7 +1,6 @@
 @preconcurrency import Carbon
 import CoreGraphics
 import Foundation
-import IOKit
 
 enum HotKeyError: Error, Equatable {
     case invalidChord(String), unsupportedKey(String), carbon(OSStatus)
@@ -137,6 +136,28 @@ struct ModifierKeyState: Equatable, Sendable {
     }
 }
 
+extension ModifierKeyState {
+    /// The modifiers held now, which stay readable under Secure Input. The
+    /// flags may lack the side; the key states then tell it.
+    @MainActor static var current: ModifierKeyState {
+        let flags = CGEventSource.flagsState(.hidSystemState)
+        var state = ModifierKeyState(flags: flags)
+        let keys: [(CGEventFlags, SidedModifier, Int, SidedModifier, Int)] = [
+            (.maskAlternate, .leftOption, kVK_Option, .rightOption, kVK_RightOption),
+            (.maskControl, .leftControl, kVK_Control, .rightControl, kVK_RightControl),
+            (.maskCommand, .leftCommand, kVK_Command, .rightCommand, kVK_RightCommand),
+        ]
+        for (mask, left, leftKey, right, rightKey) in keys
+        where flags.contains(mask) && !state.contains(left) && !state.contains(right) {
+            let isRight = CGEventSource.keyState(.hidSystemState, key: CGKeyCode(rightKey))
+            let isLeft = CGEventSource.keyState(.hidSystemState, key: CGKeyCode(leftKey))
+            if isRight { state.pressed.insert(right) }
+            if isLeft || !isRight { state.pressed.insert(left) }
+        }
+        return state
+    }
+}
+
 enum SidedHotKeyMatcher {
     static func match(
         keyCode: UInt32,
@@ -171,22 +192,103 @@ enum SecureInputState: Equatable, Sendable {
 
     static var current: SecureInputState {
         guard IsSecureEventInputEnabled() else { return .off }
-        return .on(pid: ownerPID(consoleUsers: consoleUsers()))
+        return .on(pid: ownerPID(session: CGSessionCopyCurrentDictionary() as? [String: Any]))
     }
 
-    /// The session's console user entry names the process holding it.
-    static func ownerPID(consoleUsers: [[String: Any]]) -> pid_t? {
-        consoleUsers.lazy
-            .compactMap { ($0["kCGSSessionSecureInputPID"] as? NSNumber)?.int32Value }
-            .first { $0 > 0 }
+    static func ownerPID(session: [String: Any]?) -> pid_t? {
+        (session?["kCGSSessionSecureInputPID"] as? NSNumber).map(\.int32Value).flatMap { $0 > 0 ? $0 : nil }
+    }
+}
+
+/// Lets hotkeys work while a password field is focused. macOS withholds Option
+/// chords and everything an event tap sees while Secure Input is on, so while
+/// such a modifier is held, the focused window gives up the keyboard. Its app
+/// then turns Secure Input off itself. Only modifier keys are looked at.
+@MainActor
+final class SecureInputRelease {
+    struct Environment {
+        var isSecure: @MainActor () -> Bool = { IsSecureEventInputEnabled() }
+        var held: @MainActor () -> ModifierKeyState = { .current }
+        /// Takes the keyboard from the focused window and names that window.
+        var release: @MainActor () -> WindowToken?
+        /// Returns the keyboard unless a hotkey moved the focus elsewhere.
+        var restore: @MainActor (WindowToken) -> Void
+        /// Secure Input is off for another reason than the release.
+        var ended: @MainActor () -> Void
     }
 
-    private static func consoleUsers() -> [[String: Any]] {
-        let root = IORegistryEntryFromPath(kIOMainPortDefault, "IOService:/")
-        guard root != MACH_PORT_NULL else { return [] }
-        defer { IOObjectRelease(root) }
-        let users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)
-        return users?.takeRetainedValue() as? [[String: Any]] ?? []
+    static let interval: TimeInterval = 0.008
+    /// How long an app may take to turn Secure Input on again.
+    static let settleDelay: TimeInterval = 0.3
+
+    var bindings: [Binding] = [] {
+        didSet { plans = bindings.compactMap { try? HotKeyPlanner.plan($0) }.filter(Self.isWithheld) }
+    }
+    /// Whether Secure Input is off only because of this.
+    var isActive: Bool { released != nil || ProcessInfo.processInfo.systemUptime < settledAt }
+
+    private let environment: Environment
+    private var plans: [HotKeyPlan] = []
+    private var released: WindowToken?
+    private var turnedOff = false
+    private var settledAt: TimeInterval = 0
+    private var timer: Timer?
+
+    init(environment: Environment) { self.environment = environment }
+
+    func start() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.check() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        restore()
+        settledAt = 0
+    }
+
+    func check() {
+        let held = environment.held()
+        guard plans.contains(where: { Self.isHeld($0, held) }) else {
+            restore()
+            if !isActive, !environment.isSecure() { environment.ended() }
+            return
+        }
+        guard environment.isSecure() else { turnedOff = true; return }
+        // It is on again when a hotkey moved the focus to another password.
+        guard released == nil || turnedOff else { return }
+        turnedOff = false
+        released = environment.release()
+    }
+
+    private func restore() {
+        guard let window = released else { return }
+        released = nil
+        settledAt = ProcessInfo.processInfo.systemUptime + Self.settleDelay
+        environment.restore(window)
+    }
+
+    /// Measured on macOS 27: hotkeys with Command or Control get through.
+    /// Side-specific ones need the event tap, which sees nothing.
+    static func isWithheld(_ plan: HotKeyPlan) -> Bool {
+        if !plan.sidedModifiers.isEmpty { return true }
+        return plan.modifiers & UInt32(optionKey) != 0 && plan.modifiers & UInt32(cmdKey | controlKey) == 0
+    }
+
+    /// Whether the chord's modifiers are held. Shift does not count: it is
+    /// needed to type a password.
+    static func isHeld(_ plan: HotKeyPlan, _ held: ModifierKeyState) -> Bool {
+        let families: [(Int, ModifierFamily)] = [(optionKey, .option), (controlKey, .control), (cmdKey, .command)]
+        let needed = families.filter { plan.modifiers & UInt32($0.0) != 0 }.map(\.1)
+        return !needed.isEmpty && needed.allSatisfy { family in
+            if let side = plan.sidedModifiers.first(where: { $0.family == family }) { return held.contains(side) }
+            return held.pressed.contains { $0.family == family }
+        }
     }
 }
 
@@ -214,15 +316,52 @@ private func TrimWMSidedHotKeyHandler(
     return manager.handleSided(event) ? nil : Unmanaged.passUnretained(event)
 }
 
+/// Runs the event taps' callbacks. The system waits for an active tap before
+/// it delivers an event, so on the main thread any pause there, as for an app
+/// that does not answer, would hold up the mouse and keyboard of every app.
+private final class EventTapThread: @unchecked Sendable {
+    static let shared = EventTapThread()
+    private var runLoop: CFRunLoop!
+
+    private init() {
+        let started = DispatchSemaphore(value: 0)
+        let thread = Thread { [self] in
+            runLoop = CFRunLoopGetCurrent()
+            // A run loop without a source would return at once.
+            var context = CFRunLoopSourceContext()
+            CFRunLoopAddSource(runLoop, CFRunLoopSourceCreate(nil, 0, &context), .commonModes)
+            started.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "de.cornz.TrimWM.event-taps"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        started.wait()
+    }
+
+    func add(_ tap: CFMachPort) {
+        CFRunLoopAddSource(runLoop, CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0), .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    /// Invalidating the port also removes its run loop source.
+    func remove(_ tap: CFMachPort) {
+        CGEvent.tapEnable(tap: tap, enable: false)
+        CFMachPortInvalidate(tap)
+    }
+}
+
 final class HotKeyManager: @unchecked Sendable {
     var onCommand: (@Sendable (WMCommand) -> Void)?
     private var handler: EventHandlerRef?
     private var references: [EventHotKeyRef] = []
     private var commands: [UInt32: WMCommand] = [:]
     private var plans: [HotKeyPlan] = []
+    /// Guards the sided plans and tap, which the tap's thread reads.
+    private let lock = NSLock()
     private var sidedPlans: [HotKeyPlan] = []
     private var sidedTap: CFMachPort?
-    private var sidedSource: CFRunLoopSource?
     private var handlerStatus: OSStatus = noErr
 
     init() {
@@ -265,12 +404,12 @@ final class HotKeyManager: @unchecked Sendable {
     /// Side-specific chords left out because macOS refused their event tap,
     /// usually for missing Input Monitoring access. The other hotkeys stay.
     var unavailableChords: [String] {
-        sidedTap == nil ? sidedPlans.map(\.chord) : []
+        lock.withLock { sidedTap == nil ? sidedPlans.map(\.chord) : [] }
     }
 
     /// Asks for the refused event tap again, as once access was granted.
     func retryUnavailable() {
-        if !sidedPlans.isEmpty { _ = startSidedTap() }
+        startSidedTapIfNeeded()
     }
 
     private func install(_ plans: [HotKeyPlan]) throws -> ([EventHotKeyRef], [UInt32: WMCommand]) {
@@ -288,8 +427,8 @@ final class HotKeyManager: @unchecked Sendable {
             newReferences.append(reference)
             newCommands[id] = plan.command
         }
-        sidedPlans = plans.filter { !$0.sidedModifiers.isEmpty }
-        if !sidedPlans.isEmpty { _ = startSidedTap() }
+        lock.withLock { sidedPlans = plans.filter { !$0.sidedModifiers.isEmpty } }
+        startSidedTapIfNeeded()
         return (newReferences, newCommands)
     }
 
@@ -297,32 +436,31 @@ final class HotKeyManager: @unchecked Sendable {
         references.forEach { UnregisterEventHotKey($0) }
         references.removeAll()
         commands.removeAll()
-        sidedPlans.removeAll()
+        lock.withLock { sidedPlans.removeAll() }
         stopSidedTap()
     }
 
-    private func startSidedTap() -> Bool {
-        guard sidedTap == nil else { return true }
+    private func startSidedTapIfNeeded() {
+        guard lock.withLock({ sidedTap == nil && !sidedPlans.isEmpty }) else { return }
         let events = CGEventMask(1 << CGEventType.keyDown.rawValue)
-        sidedTap = CGEvent.tapCreate(
+        guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: events,
             callback: TrimWMSidedHotKeyHandler,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
-        )
-        guard let sidedTap else { return false }
-        sidedSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, sidedTap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), sidedSource, .commonModes)
-        CGEvent.tapEnable(tap: sidedTap, enable: true)
-        return true
+        ) else { return }
+        lock.withLock { sidedTap = tap }
+        EventTapThread.shared.add(tap)
     }
 
     private func stopSidedTap() {
-        if let sidedSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), sidedSource, .commonModes) }
-        sidedSource = nil
-        sidedTap = nil
+        let tap = lock.withLock {
+            defer { sidedTap = nil }
+            return sidedTap
+        }
+        if let tap { EventTapThread.shared.remove(tap) }
     }
 
     fileprivate func fire(_ id: UInt32) {
@@ -336,14 +474,14 @@ final class HotKeyManager: @unchecked Sendable {
             keyCode: keyCode,
             modifiers: modifiers,
             state: ModifierKeyState(flags: event.flags),
-            plans: sidedPlans
+            plans: lock.withLock { sidedPlans }
         ) else { return false }
         onCommand?(plan.command)
         return true
     }
 
     fileprivate func reenableSidedTap() {
-        if let sidedTap { CGEvent.tapEnable(tap: sidedTap, enable: true) }
+        if let tap = lock.withLock({ sidedTap }) { CGEvent.tapEnable(tap: tap, enable: true) }
     }
 }
 
@@ -462,36 +600,36 @@ final class MouseFocusMonitor: @unchecked Sendable {
     private var columnDrag: (window: WindowToken, lastTarget: WindowToken?)?
     private var focusesOnMove = true
     private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
 
     @discardableResult
     func start(focusesOnMove: Bool) -> Bool {
-        lock.withLock { self.focusesOnMove = focusesOnMove }
-        guard tap == nil else { return true }
+        let isRunning = lock.withLock {
+            self.focusesOnMove = focusesOnMove
+            return tap != nil
+        }
+        guard !isRunning else { return true }
         let events = [
             CGEventType.mouseMoved,
             .leftMouseDown, .leftMouseDragged, .leftMouseUp,
             .rightMouseDown, .rightMouseDragged, .rightMouseUp,
         ]
             .reduce(CGEventMask()) { $0 | CGEventMask(1 << $1.rawValue) }
-        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
+        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
             eventsOfInterest: events, callback: TrimWMMouseCallback,
             userInfo: Unmanaged.passUnretained(self).toOpaque())
-        guard let tap else { return false }
-        source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        else { return false }
+        lock.withLock { self.tap = tap }
+        EventTapThread.shared.add(tap)
         return true
     }
 
     func stop() {
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        source = nil; tap = nil
-        let wasDragging = lock.withLock {
-            let wasDragging = columnDrag != nil
-            state.reset(); resize = nil; columnDrag = nil
-            return wasDragging
+        let (tap, wasDragging) = lock.withLock {
+            let result = (self.tap, columnDrag != nil)
+            state.reset(); resize = nil; columnDrag = nil; self.tap = nil
+            return result
         }
+        if let tap { EventTapThread.shared.remove(tap) }
         if wasDragging { onColumnDragFeedback?(.inactive) }
     }
 
@@ -601,10 +739,9 @@ final class MouseFocusMonitor: @unchecked Sendable {
     }
 
     fileprivate func reenable() {
-        let wasDragging = lock.withLock {
-            let wasDragging = columnDrag != nil
-            columnDrag = nil
-            return wasDragging
+        let (tap, wasDragging) = lock.withLock {
+            defer { columnDrag = nil }
+            return (self.tap, columnDrag != nil)
         }
         if wasDragging { onColumnDragFeedback?(.inactive) }
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }

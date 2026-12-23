@@ -3,17 +3,82 @@ import XCTest
 @testable import TrimWM
 
 final class InputTests: XCTestCase {
-    func testReadsSecureInputOwnerFromConsoleUsers() {
-        XCTAssertNil(SecureInputState.ownerPID(consoleUsers: []))
-        XCTAssertNil(SecureInputState.ownerPID(consoleUsers: [["kCGSSessionUserNameKey": "cornz"]]))
-        XCTAssertNil(SecureInputState.ownerPID(consoleUsers: [["kCGSSessionSecureInputPID": NSNumber(value: 0)]]))
-        XCTAssertEqual(
-            SecureInputState.ownerPID(consoleUsers: [
-                ["kCGSSessionUserNameKey": "other"],
-                ["kCGSSessionUserNameKey": "cornz", "kCGSSessionSecureInputPID": NSNumber(value: 4321)],
-            ]),
-            4321
-        )
+    @MainActor
+    func testSecureInputIsReleasedOnlyWhileAWithheldHotKeysModifiersAreHeld() {
+        let window = WindowToken(pid: 1, id: 1)
+        final class State {
+            var held: Set<SidedModifier> = []
+            var secure = true
+            var log: [String] = []
+        }
+        let state = State()
+        let release = SecureInputRelease(environment: .init(
+            isSecure: { state.secure },
+            held: { ModifierKeyState(pressed: state.held) },
+            release: { state.log.append("release"); state.secure = false; return window },
+            restore: { _ in state.log.append("restore"); state.secure = true },
+            ended: { state.log.append("ended") }
+        ))
+        release.bindings = ["alt+2", "alt+Shift+2", "cmd+3", "ctrl+alt+4", "right-cmd+c", "right-shift+x", "h"]
+            .map { Binding(chord: $0, command: .fullscreen) }
+        for keys: Set<SidedModifier> in [[], [.leftShift], [.rightShift], [.leftCommand], [.leftControl]] {
+            state.held = keys
+            release.check()
+        }
+        XCTAssertEqual(state.log, [], "Typing a password and pasting it stay untouched")
+
+        state.held = [.rightOption]
+        release.check()
+        release.check()
+        XCTAssertTrue(release.isActive)
+        state.held = []
+        release.check()
+        release.check()
+        XCTAssertEqual(state.log, ["release", "restore"])
+
+        state.held = [.rightCommand]
+        release.check()
+        XCTAssertEqual(state.log.count, 3)
+        // The hotkey switched to another app and back while the key is held.
+        release.check()
+        state.secure = true
+        release.check()
+        XCTAssertEqual(state.log, ["release", "restore", "release", "release"])
+        release.stop()
+        XCTAssertEqual(state.log.last, "restore")
+        XCTAssertFalse(release.isActive)
+    }
+
+    @MainActor
+    func testSecureInputEndsOnlyWithoutARelease() {
+        final class State { var secure = true; var held: Set<SidedModifier> = []; var ended = 0 }
+        let state = State()
+        let release = SecureInputRelease(environment: .init(
+            isSecure: { state.secure },
+            held: { ModifierKeyState(pressed: state.held) },
+            release: { state.secure = false; return WindowToken(pid: 1, id: 1) },
+            restore: { _ in },
+            ended: { state.ended += 1 }
+        ))
+        release.bindings = [Binding(chord: "alt+2", command: .workspace(2))]
+        release.check()
+        state.held = [.leftOption]
+        release.check()
+        release.check()
+        state.held = []
+        release.check()
+        XCTAssertEqual(state.ended, 0, "The app may still turn it on again")
+
+        Thread.sleep(forTimeInterval: SecureInputRelease.settleDelay + 0.02)
+        release.check()
+        XCTAssertEqual(state.ended, 1, "The hotkey left the password field")
+    }
+
+    func testReadsSecureInputOwnerFromSession() {
+        XCTAssertNil(SecureInputState.ownerPID(session: nil))
+        XCTAssertNil(SecureInputState.ownerPID(session: ["kCGSSessionUserNameKey": "cornz"]))
+        XCTAssertNil(SecureInputState.ownerPID(session: ["kCGSSessionSecureInputPID": NSNumber(value: 0)]))
+        XCTAssertEqual(SecureInputState.ownerPID(session: ["kCGSSessionSecureInputPID": NSNumber(value: 4321)]), 4321)
     }
 
     func testPlansUserChords() throws {

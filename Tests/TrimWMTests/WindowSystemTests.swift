@@ -24,6 +24,18 @@ final class WindowSystemTests: XCTestCase {
         )
     }
 
+    func testSessionLockNeedsTheFlagOrTheLockScreenWithUnreadableWindows() {
+        let lockScreen = "com.apple.loginwindow"
+        XCTAssertTrue(SessionLock.isLocked(["CGSSessionScreenIsLocked": 1]))
+        XCTAssertFalse(SessionLock.isLocked(["CGSSessionScreenIsLocked": 0]))
+        XCTAssertFalse(SessionLock.isLocked([:]))
+        XCTAssertFalse(SessionLock.isLocked(nil))
+        XCTAssertTrue(SessionLock.isLocking(missesWindowIDs: true, frontmostBundleID: lockScreen))
+        // No app is active, and Finder's desktop never has a window ID.
+        XCTAssertFalse(SessionLock.isLocking(missesWindowIDs: false, frontmostBundleID: lockScreen))
+        XCTAssertFalse(SessionLock.isLocking(missesWindowIDs: true, frontmostBundleID: "com.apple.finder"))
+    }
+
     func testOnlyMoveAndResizeNotificationsUseTargetedFrameRefresh() {
         XCTAssertEqual(AXNotificationRouter.route(kAXWindowMovedNotification as String), .frame)
         XCTAssertEqual(AXNotificationRouter.route(kAXWindowResizedNotification as String), .frame)

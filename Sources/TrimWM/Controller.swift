@@ -74,7 +74,9 @@ protocol WindowSystemControlling: AnyObject {
         completion: @escaping @Sendable (AXFrameWriteResult) -> Void
     )
     func setFrameSync(_ frame: CGRect, for token: WindowToken) -> Bool
-    func focus(_ token: WindowToken)
+    func focus(_ token: WindowToken, raising: Bool)
+    func releaseKeyboard() -> WindowToken?
+    func returnKeyboard(to token: WindowToken)
     func close(_ token: WindowToken)
     func contains(_ token: WindowToken, bundleID: String) -> Bool
 }
@@ -163,6 +165,7 @@ final class WMController {
     var onTabBar: ((TabBarModel?) -> Void)?
     var onColumnDragFeedback: ((Bool, CGRect?) -> Void)?
     var onBorderStyle: ((BorderStyle) -> Void)?
+    var onSecureInputEnded: (() -> Void)?
     private(set) var isEnabled = false
 
     private let windowSystem: any WindowSystemControlling
@@ -179,6 +182,11 @@ final class WMController {
     private var ledger = FrameLedger()
     private var journal: CrashJournal
     private var mode = "default"
+    private lazy var secureInputRelease = SecureInputRelease(environment: .init(
+        release: { [weak self] in self?.windowSystem.releaseKeyboard() },
+        restore: { [weak self] in self?.returnKeyboard(to: $0) },
+        ended: { [weak self] in self?.onSecureInputEnded?() }
+    ))
     private var systemStarted = false
     private var lastError: String?
     private var hotKeyWarning: String?
@@ -269,7 +277,7 @@ final class WMController {
             publish(error: "Accessibility access is not granted yet.")
             return
         }
-        do { try hotKeys.register(config.bindings["default"] ?? []) }
+        do { try registerHotKeys(config.bindings["default"] ?? []) }
         catch { publish(error: "Hotkeys: \(error)"); return }
         mode = "default"
         world = World(workspaceCount: config.workspaceCount)
@@ -291,6 +299,7 @@ final class WMController {
     func disable() {
         guard isEnabled || !journal.entries.isEmpty else { return }
         isEnabled = false
+        secureInputRelease.stop()
         do { try registerPausedHotKeys(config) }
         catch {
             hotKeys.unregister()
@@ -329,7 +338,7 @@ final class WMController {
             if isEnabled, parsed.workspaceCount != config.workspaceCount {
                 throw ConfigError.line(1, "workspace-count cannot change while enabled")
             }
-            if isEnabled { try hotKeys.register(parsed.bindings["default"] ?? []) }
+            if isEnabled { try registerHotKeys(parsed.bindings["default"] ?? []) }
             else { try registerPausedHotKeys(parsed) }
             config = parsed
             world.setNiriSingleWindowFullWidth(config.niriSingleWindowFullWidth)
@@ -357,6 +366,25 @@ final class WMController {
         }
         if bindings.isEmpty { hotKeys.unregister() }
         else { try hotKeys.register(bindings) }
+    }
+
+    private func registerHotKeys(_ bindings: [Binding]) throws {
+        try hotKeys.register(bindings)
+        secureInputRelease.bindings = bindings
+    }
+
+    /// Whether the focused window gave up the keyboard for a hotkey, which
+    /// turns Secure Input off for that moment.
+    var isReleasingSecureInput: Bool { secureInputRelease.isActive }
+
+    func setSecureInput(_ active: Bool) {
+        if active, isEnabled { secureInputRelease.start() } else { secureInputRelease.stop() }
+    }
+
+    /// A hotkey may have moved the focus although the app is still active.
+    private func returnKeyboard(to window: WindowToken) {
+        guard native[window] == nil || world.visible.focused == window else { return }
+        windowSystem.returnKeyboard(to: window)
     }
 
     static let hotKeyRetryDelay: TimeInterval = 2
@@ -483,6 +511,8 @@ final class WMController {
             previous.contains($0) && !incoming.contains($0)
         } ?? false
         for token in previous where !incoming.contains(token) {
+            let reason = windows.contains { $0.token == token } ? "off screen" : windows.isEmpty ? "app lists no windows" : "not listed"
+            logger.notice("window \(token.id) of \(self.native[token]?.bundleID ?? "?", privacy: .public) left workspace \(self.world.workspace(of: token) ?? 0): \(reason, privacy: .public)")
             native.removeValue(forKey: token)
             frameConstraints.remove(token)
             world.remove(token)
@@ -531,9 +561,22 @@ final class WMController {
             }
         }
         applyLayout()
-        if removedFocusedWindow, let replacement = world.visible.focused {
-            windowSystem.focus(replacement)
-        }
+        if removedFocusedWindow, let replacement = world.visible.focused { focusNatively(replacement) }
+    }
+
+    /// Focusing a tile must not raise it over the floating windows above it:
+    /// macOS then lets nothing bring another app's window back on top.
+    private func focusNatively(_ window: WindowToken) {
+        let visible = world.visible
+        let covering = visible.floating.filter { $0.key != window && native[$0.key]?.isOnScreen == true }
+        guard visible.fullscreen == nil, visible.floating[window] == nil, !covering.isEmpty,
+              let frame = world.visibleFrames(
+                bounds: environment.mainScreenBounds(),
+                gaps: config.gaps,
+                minimumSizes: minimumSizes
+              )[window]
+        else { return windowSystem.focus(window, raising: true) }
+        windowSystem.focus(window, raising: !covering.values.contains { $0.intersects(frame) })
     }
 
     private func acceptFloatingFrame(_ window: AXWindowSnapshot) {
@@ -693,8 +736,10 @@ final class WMController {
             world.switchWorkspace(to: index)
             applyLayout()
             revealVisibleWorkspace()
-            if let window = mouse.targetAfterLayoutChange() {
+            if let window = mouse.targetAfterLayoutChange(), world.workspace(of: window) == index {
                 focusFromMouse(window)
+            } else if let window = world.visible.focused {
+                focusNatively(window)
             }
         case let .moveToWorkspace(index, follow):
             let window = liveCommandWindow()
@@ -763,7 +808,7 @@ final class WMController {
             }
         case let .mode(name):
             guard let bindings = config.bindings[name] else { return }
-            do { try hotKeys.register(bindings); mode = name; lastError = nil; checkUnavailableHotKeys() }
+            do { try registerHotKeys(bindings); mode = name; lastError = nil; checkUnavailableHotKeys() }
             catch { lastError = String(describing: error) }
             publish()
         case let .execute(shellCommand):
@@ -782,16 +827,8 @@ final class WMController {
     }
 
     private func focusCurrent() {
-        if let window = world.visible.focused { windowSystem.focus(window) }
+        if let window = world.visible.focused { focusNatively(window) }
         applyLayout()
-    }
-
-    private func commandWindow() -> WindowToken? {
-        CommandTargetResolver.resolve(
-            frontmostPID: environment.frontmostPID(),
-            nativelyFocused: native.values.filter(\.isFocused).map(\.token),
-            world: world
-        )
     }
 
     private func liveCommandWindow() -> WindowToken? {
@@ -847,7 +884,7 @@ final class WMController {
             gaps: config.gaps,
             minimumSizes: minimumSizes
         )
-        windowSystem.focus(window)
+        focusNatively(window)
         applyLayout()
     }
 

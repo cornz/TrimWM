@@ -5,6 +5,33 @@ sections follow the concise release-note style used by AeroSpace.
 
 ## [Unreleased]
 
+## [0.11.0] — 23 December 2026
+
+Changes
+
+- Hotkeys work while a password field is focused, as on a login page. While
+  Option or the modifier of a side-specific hotkey is held, the window gives up
+  the keyboard, so its app turns Secure Input off. The password field has the
+  keyboard and Secure Input back once the key is released.
+- Keep floating windows above the tiles when focus moves to a tile by mouse,
+  hotkey, or tab bar. Clicking into a tile still raises it, as macOS does.
+
+Bug fixes
+
+- Keep all windows on their workspaces while the screen is locked. macOS then
+  lists every window without its ID, so TrimWM took them for closed; they
+  stayed off screen after unlocking until their app was activated.
+- Keep the windows of an app that stops answering while TrimWM reads them
+  instead of taking them for closed.
+- Leave the focus on the WM-fullscreen window when another app opens a window
+  behind it.
+- Focus the last used window of a workspace when switching to it while the
+  pointer is over no window, as in the menu bar. The keyboard stayed with the
+  app of the workspace left behind.
+- Keep the mouse and keyboard responsive while TrimWM waits for an app.
+- Name the app that holds Secure Input in the menu again instead of "Another
+  app".
+
 ## [0.10.3] — 3 December 2026
 
 Changes

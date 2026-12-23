@@ -21,6 +21,23 @@ enum WindowInventoryReconciler {
     }
 }
 
+/// While the screen is locked, Accessibility still answers successfully but
+/// lists only elements without a window ID, as if every window were closed.
+enum SessionLock {
+    static func isLocked(_ session: [String: Any]?) -> Bool {
+        (session?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true
+    }
+
+    static var isLocked: Bool { isLocked(CGSessionCopyCurrentDictionary() as? [String: Any]) }
+
+    /// The lock screen comes to the front moments before the session counts
+    /// as locked. It is also frontmost when no app is active, so elements
+    /// without a window ID have to come with it.
+    static func isLocking(missesWindowIDs: Bool, frontmostBundleID: String?) -> Bool {
+        missesWindowIDs && frontmostBundleID == "com.apple.loginwindow"
+    }
+}
+
 struct WindowClassificationInput: Equatable, Sendable {
     let role: String?
     let subrole: String?
@@ -462,6 +479,12 @@ struct FrameLedger: Sendable {
     mutating func reset() { entries.removeAll() }
 }
 
+struct AXWindowScan: Sendable {
+    var windows: [AXWindowSnapshot] = []
+    /// Whether the app listed an element that has no window ID.
+    var missesWindowIDs = false
+}
+
 final class AXWindowSnapshot: @unchecked Sendable {
     let token: WindowToken
     let bundleID: String
@@ -546,7 +569,8 @@ private final class AXContext: @unchecked Sendable {
     private let queue: DispatchQueue
     private let resolver = AXWindowIDResolver()
     private let skyLight: SkyLight
-    private let onScan: @Sendable (pid_t, [AXWindowSnapshot]) -> Void
+    /// Receives nil when the windows could not be read.
+    private let onScan: @Sendable (pid_t, AXWindowScan?) -> Void
     private let onFrame: @Sendable (WindowToken, CGRect) -> Void
     private let onTitle: @Sendable (WindowToken, String) -> Void
     private let observesFrames: Bool
@@ -558,6 +582,8 @@ private final class AXContext: @unchecked Sendable {
     private var scanGate = AXScanGate()
     private var enhancedUI = EnhancedUIBurst()
     private var enhancedUIRestore: DispatchWorkItem?
+    /// Whether the app failed to answer during the running scan. Used on `queue`.
+    private var timedOut = false
     private static let enhancedUIKey = "AXEnhancedUserInterface" as CFString
     private static let enhancedUIRestoreDelay: DispatchTimeInterval = .seconds(1)
 
@@ -566,7 +592,7 @@ private final class AXContext: @unchecked Sendable {
         bundleID: String,
         skyLight: SkyLight,
         observesFrames: Bool,
-        onScan: @escaping @Sendable (pid_t, [AXWindowSnapshot]) -> Void,
+        onScan: @escaping @Sendable (pid_t, AXWindowScan?) -> Void,
         onFrame: @escaping @Sendable (WindowToken, CGRect) -> Void,
         onTitle: @escaping @Sendable (WindowToken, String) -> Void
     ) {
@@ -625,7 +651,11 @@ private final class AXContext: @unchecked Sendable {
                 scanGate.begin()
                 return true
             }) else { return }
-            performScan()
+            // A lock that starts or ends during the scan spoils it as well.
+            let wasLocked = SessionLock.isLocked
+            let scanned = scanWindows()
+            let result = wasLocked || SessionLock.isLocked ? nil : scanned
+            if stateLock.withLock({ !stopped }) { onScan(pid, result) }
             let again = stateLock.withLock { scanGate.finish() && !stopped }
             if again { scan() }
         }
@@ -661,9 +691,13 @@ private final class AXContext: @unchecked Sendable {
         }
     }
 
-    private func performScan() {
-            guard let elements = elementArray(application, kAXWindowsAttribute as String) else { return }
-            let onScreen = Self.onScreenWindowIDs()
+    /// The app's windows, or nil when it did not answer in time. A window
+    /// whose attributes are missing then must not count as closed.
+    private func scanWindows() -> AXWindowScan? {
+            timedOut = false
+            guard let elements = elementArray(application, kAXWindowsAttribute as String),
+                  let onScreen = Self.onScreenWindowIDs()
+            else { return nil }
             let currentSpace = skyLight.currentMainSpaceID()
             let appHidden = boolean(application, kAXHiddenAttribute as String) ?? false
             let focusedValue = copy(application, kAXFocusedWindowAttribute as String)
@@ -672,9 +706,14 @@ private final class AXContext: @unchecked Sendable {
                     ? resolver.id(for: unsafeDowncast($0, to: AXUIElement.self))
                     : nil
             }
-            var result: [AXWindowSnapshot] = []
+            var result = AXWindowScan()
             for element in elements {
-                guard let id = resolver.id(for: element), let frame = frame(of: element) else { continue }
+                guard !timedOut else { return nil }
+                guard let id = resolver.id(for: element) else {
+                    result.missesWindowIDs = true
+                    continue
+                }
+                guard let frame = frame(of: element) else { continue }
                 let title = string(element, kAXTitleAttribute as String) ?? ""
                 let input = WindowClassificationInput(
                     role: string(element, kAXRoleAttribute as String),
@@ -685,11 +724,12 @@ private final class AXContext: @unchecked Sendable {
                     nativeFullscreen: boolean(element, "AXFullScreen") ?? false
                 )
                 let disposition = WindowClassifier.classify(input, title: title)
+                guard !timedOut else { return nil }
                 guard disposition != .unmanaged else { continue }
                 let spaces = skyLight.windowSpaceIDs(id)
                 let onCurrentSpace = currentSpace.flatMap { active in spaces.flatMap { $0.isEmpty ? nil : $0.contains(active) } }
                     ?? onScreen.contains(id)
-                result.append(AXWindowSnapshot(
+                result.windows.append(AXWindowSnapshot(
                     token: WindowToken(pid: pid, id: id),
                     bundleID: bundleID,
                     title: title,
@@ -704,9 +744,9 @@ private final class AXContext: @unchecked Sendable {
                 ))
                 observe(element, id: id)
             }
-            let scannedIDs = Set(result.map { $0.token.id })
+            let scannedIDs = Set(result.windows.map { $0.token.id })
             stateLock.withLock { observedWindows.formIntersection(scannedIDs) }
-            if stateLock.withLock({ !stopped }) { onScan(pid, result) }
+            return timedOut ? nil : result
     }
 
     func setFrame(
@@ -857,12 +897,17 @@ private final class AXContext: @unchecked Sendable {
 
     private func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+        return checked(AXUIElementCopyAttributeValue(element, attribute as CFString, &value)) == .success ? value : nil
+    }
+
+    private func checked(_ error: AXError) -> AXError {
+        if error == .cannotComplete { timedOut = true }
+        return error
     }
 
     private func elementArray(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]? {
         var value: CFTypeRef?
-        switch AXUIElementCopyAttributeValue(element, attribute as CFString, &value) {
+        switch checked(AXUIElementCopyAttributeValue(element, attribute as CFString, &value)) {
         case .success:
             return value as? [AXUIElement]
         case .noValue:
@@ -883,7 +928,7 @@ private final class AXContext: @unchecked Sendable {
 
     private func settable(_ element: AXUIElement, _ attribute: String) -> Bool {
         var value = DarwinBoolean(false)
-        return AXUIElementIsAttributeSettable(element, attribute as CFString, &value) == .success && value.boolValue
+        return checked(AXUIElementIsAttributeSettable(element, attribute as CFString, &value)) == .success && value.boolValue
     }
 
     private func frame(of element: AXUIElement) -> CGRect? {
@@ -897,8 +942,8 @@ private final class AXContext: @unchecked Sendable {
         return CGRect(origin: point, size: dimensions)
     }
 
-    private static func onScreenWindowIDs() -> Set<CGWindowID> {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    private static func onScreenWindowIDs() -> Set<CGWindowID>? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
         return Set(list.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
     }
 }
@@ -917,6 +962,10 @@ final class WindowSystem: NSObject {
     private var observesWindowEvents = false
     private var watchedWindows: [CGWindowID] = []
     private var cachedMouseSurfaces: [MouseSurface]?
+    /// Apps whose last scan could not read their windows.
+    private var unreadPIDs: Set<pid_t> = []
+    /// The window that gave up the keyboard and has not been focused since.
+    private var withoutKeyboard: WindowToken?
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
@@ -953,7 +1002,7 @@ final class WindowSystem: NSObject {
             }
         }
         for application in NSWorkspace.shared.runningApplications { add(application) }
-        let timer = Timer(timeInterval: 0.5, target: self, selector: #selector(reconcileClosedWindows), userInfo: nil, repeats: true)
+        let timer = Timer(timeInterval: 0.5, target: self, selector: #selector(reconcileWindows), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
         reconcileTimer = timer
     }
@@ -969,6 +1018,7 @@ final class WindowSystem: NSObject {
         contexts.values.forEach { $0.stop() }
         contexts.removeAll()
         windows.removeAll()
+        unreadPIDs.removeAll()
         cachedMouseSurfaces = nil
     }
 
@@ -1007,10 +1057,45 @@ final class WindowSystem: NSObject {
         return context.setFrameSync(frame, currentFrameHint: window.frame, for: window.element)
     }
 
-    func focus(_ token: WindowToken) {
+    /// The window need not be tracked: a login may be in a dialog.
+    func releaseKeyboard() -> WindowToken? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let token = windows.values.first(where: { $0.token.pid == pid && $0.isFocused })?.token ?? frontWindow(of: pid),
+              skyLight.resignKey(token.id, pid: pid)
+        else { return nil }
+        withoutKeyboard = token
+        return token
+    }
+
+    /// Does nothing unless the active app gave the keyboard up: an app that
+    /// becomes active takes it by itself.
+    func returnKeyboard(to token: WindowToken) {
+        guard let previous = withoutKeyboard, previous.pid == token.pid,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == token.pid
+        else { return }
+        withoutKeyboard = nil
+        _ = skyLight.focusWithoutRaising(token.id, pid: token.pid, previous: previous.id)
+    }
+
+    private func frontWindow(of pid: pid_t) -> WindowToken? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return list?.first {
+            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+                && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+        }.flatMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }.map { WindowToken(pid: pid, id: $0) }
+    }
+
+    func focus(_ token: WindowToken, raising: Bool) {
         guard let window = windows[token] else { return }
+        defer { returnKeyboard(to: token) }
+        if !raising {
+            let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == token.pid
+            let previous = isFrontmost
+                ? windows.values.first { $0.token.pid == token.pid && $0.token != token && $0.isFocused }?.token.id
+                : nil
+            if skyLight.focusWithoutRaising(token.id, pid: token.pid, previous: previous) { return }
+        }
         NSRunningApplication(processIdentifier: token.pid)?.activate(options: [.activateAllWindows])
-        skyLight.orderFront(token.id)
         contexts[token.pid]?.focus(window.element)
         cachedMouseSurfaces = nil
     }
@@ -1063,6 +1148,7 @@ final class WindowSystem: NSObject {
         let pid = application.processIdentifier
         contexts.removeValue(forKey: pid)?.stop(restoringEnhancedUI: false)
         windows = windows.filter { $0.key.pid != pid }
+        unreadPIDs.remove(pid)
         cachedMouseSurfaces = nil
         watchWindowEvents()
         onUpdate?(pid, [])
@@ -1070,6 +1156,7 @@ final class WindowSystem: NSObject {
 
     @objc private func applicationActivated(_ notification: Notification) {
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        withoutKeyboard = nil
         onApplicationActivated?(application.processIdentifier)
         contexts[application.processIdentifier]?.scan()
     }
@@ -1087,8 +1174,10 @@ final class WindowSystem: NSObject {
     @objc private func activeSpaceChanged() { rescan() }
     @objc private func screenParametersChanged() { rescan() }
 
-    @objc private func reconcileClosedWindows() {
-        guard !windows.isEmpty,
+    /// Scans apps again whose windows vanished without a notification or could
+    /// not be read, as while the screen was locked.
+    @objc private func reconcileWindows() {
+        guard !SessionLock.isLocked, !windows.isEmpty || !unreadPIDs.isEmpty,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]]
         else { return }
@@ -1099,7 +1188,7 @@ final class WindowSystem: NSObject {
             tracked: Set(windows.values.lazy.filter(\.isOnScreen).map(\.token)),
             liveWindowIDs: liveWindowIDs
         )
-        for pid in stalePIDs { contexts[pid]?.scan() }
+        for pid in stalePIDs.union(unreadPIDs) { contexts[pid]?.scan() }
     }
 
     private func add(_ application: NSRunningApplication) {
@@ -1128,12 +1217,21 @@ final class WindowSystem: NSObject {
         context.start()
     }
 
-    private func accept(pid: pid_t, scanned: [AXWindowSnapshot]) {
+    private func accept(pid: pid_t, scanned: AXWindowScan?) {
+        guard contexts[pid] != nil else { return }
+        guard let scanned, !SessionLock.isLocking(
+            missesWindowIDs: scanned.missesWindowIDs,
+            frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        ) else {
+            unreadPIDs.insert(pid)
+            return
+        }
+        unreadPIDs.remove(pid)
         windows = windows.filter { $0.key.pid != pid }
-        for window in scanned { windows[window.token] = window }
+        for window in scanned.windows { windows[window.token] = window }
         cachedMouseSurfaces = nil
         watchWindowEvents()
-        onUpdate?(pid, scanned)
+        onUpdate?(pid, scanned.windows)
     }
 
     private func watchWindowEvents() {

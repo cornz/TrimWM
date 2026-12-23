@@ -254,7 +254,7 @@ enum AppMetadata {
 
     /// Names the app holding Secure Input, so it can be left or quit.
     static func secureInputWarning(owner: String?) -> String {
-        "Hotkeys blocked: \(owner ?? "another app") holds Secure Input"
+        "\(owner ?? "Another app") holds Secure Input"
     }
 
     static let changelogURL = URL(string: "https://github.com/cornz/TrimWM/blob/main/CHANGELOG.md")!
@@ -281,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var errorText: String?
     private var secureInput = SecureInputState.off
     private var secureInputTimer: Timer?
+    private let skyLight = SkyLight()
     private var workspaces: [StatusWorkspace] = []
     private let dragTargetBorder = FocusBorder(widthScale: 2, minimumWidth: 4, fillOpacity: 0.1)
     private var dragCursorPushed = false
@@ -290,7 +291,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
         let controller = WMController()
-        controller.onStatus = { [weak self] status, error in self?.updateMenu(status: status, error: error) }
+        controller.onStatus = { [weak self] status, error in
+            self?.updateMenu(status: status, error: error)
+            // Enabling and disabling TrimWM changes whether it matters.
+            self?.checkSecureInput()
+        }
         controller.onFocusBorder = { [weak self] target in self?.focusBorder.update(target) }
         controller.onTabBar = { [weak self] model in self?.tabBar.update(model) }
         controller.onWorkspaces = { [weak self] workspaces in
@@ -309,19 +314,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.controller = controller
         updateMenu(status: "Starting", error: nil)
         controller.start()
-        // macOS reports no change to Secure Input, so it is polled.
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+        controller.onSecureInputEnded = { [weak self] in self?.checkSecureInput() }
+        if !skyLight.observeSecureInput({ [weak self] in self?.checkSecureInput() }) { pollSecureInput() }
+        checkSecureInput()
+    }
+
+    private func pollSecureInput() {
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkSecureInput() }
         }
-        timer.tolerance = 1
+        timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         secureInputTimer = timer
     }
 
     private func checkSecureInput() {
-        let next = controller?.isEnabled == true ? SecureInputState.current : .off
+        let isEnabled = controller?.isEnabled == true
+        guard !isEnabled || controller?.isReleasingSecureInput != true else { return }
+        let next = isEnabled ? SecureInputState.current : .off
         guard next != secureInput else { return }
         secureInput = next
+        controller?.setSecureInput(next != .off)
         updateMenu(status: statusText, error: errorText)
     }
 

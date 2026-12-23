@@ -4,7 +4,7 @@ import Foundation
 
 struct SkyLightCapabilities: Equatable, Sendable {
     let spaces: Bool
-    let ordering: Bool
+    let focusing: Bool
     let windowEvents: Bool
 }
 
@@ -13,6 +13,7 @@ enum SkyLightEvent {
     static let windowResized: UInt32 = 807
     static let windowReordered: UInt32 = 808
     static let windowEvents = [windowMoved, windowResized, windowReordered]
+    static let secureInputEnabled: UInt32 = 752
 
     // Move, resize, and reorder notifications carry the window id as the first four bytes.
     static func windowID(_ data: UnsafeRawPointer?, length: Int) -> CGWindowID? {
@@ -42,6 +43,56 @@ private func TrimWMSkyLightNotifyProc(
     SkyLightWindowEventSink.shared.deliver(type, id)
 }
 
+private final class SkyLightSecureInputSink: @unchecked Sendable {
+    static let shared = SkyLightSecureInputSink()
+    private let lock = NSLock()
+    private var handler: (@MainActor () -> Void)?
+
+    func set(_ handler: @escaping @MainActor () -> Void) { lock.withLock { self.handler = handler } }
+
+    func deliver() {
+        guard let handler = lock.withLock({ handler }) else { return }
+        if Thread.isMainThread { MainActor.assumeIsolated { handler() } }
+        else { Task { @MainActor in handler() } }
+    }
+}
+
+private func TrimWMSecureInputNotifyProc(
+    _: UInt32,
+    data _: UnsafeMutableRawPointer?,
+    length _: Int,
+    context _: UnsafeMutableRawPointer?
+) {
+    SkyLightSecureInputSink.shared.deliver()
+}
+
+/// The WindowServer event records that move the key window, as yabai sends
+/// them. The click lies outside of every window, so nothing is pressed.
+enum FocusEventRecord {
+    static let userGenerated: UInt32 = 0x200
+
+    static func keyWindow(_ window: CGWindowID, becomes: Bool) -> [UInt8] {
+        var bytes = record(type: 0x0D, window: window)
+        bytes[0x8A] = becomes ? 1 : 2
+        return bytes
+    }
+
+    static func click(_ window: CGWindowID, isDown: Bool) -> [UInt8] {
+        var bytes = record(type: isDown ? 1 : 2, window: window)
+        bytes[0x3A] = 0x10
+        for index in 0x20..<0x30 { bytes[index] = 0xFF }
+        return bytes
+    }
+
+    private static func record(type: UInt8, window: CGWindowID) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 0xF8)
+        bytes[0x04] = 0xF8
+        bytes[0x08] = type
+        withUnsafeBytes(of: window.littleEndian) { bytes.replaceSubrange(0x3C..<0x40, with: $0) }
+        return bytes
+    }
+}
+
 enum ManagedSpaceParser {
     static func mainSpaceID(in value: Any) -> UInt64? {
         guard let displays = value as? [[String: Any]] else { return nil }
@@ -66,8 +117,9 @@ final class SkyLight: @unchecked Sendable {
     typealias MainConnection = @convention(c) () -> Int32
     typealias CopyManagedSpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
     typealias CopyWindowSpaces = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
-    typealias OrderWindow = @convention(c) (Int32, CGWindowID, Int32, CGWindowID) -> CGError
-    typealias MoveWindow = @convention(c) (Int32, CGWindowID, UnsafePointer<CGPoint>) -> CGError
+    typealias GetProcess = @convention(c) (pid_t, UnsafeMutableRawPointer) -> OSStatus
+    typealias SetFrontProcess = @convention(c) (UnsafeMutableRawPointer, CGWindowID, UInt32) -> CGError
+    typealias PostEventRecord = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>) -> CGError
     typealias NotifyProc = @convention(c) (UInt32, UnsafeMutableRawPointer?, Int, UnsafeMutableRawPointer?) -> Void
     typealias RegisterNotifyProc = @convention(c) (NotifyProc, UInt32, UnsafeMutableRawPointer?) -> CGError
     typealias RequestWindowNotifications = @convention(c) (Int32, UnsafePointer<CGWindowID>?, Int32) -> CGError
@@ -81,8 +133,9 @@ final class SkyLight: @unchecked Sendable {
     private let mainConnection: MainConnection?
     private let copyManagedSpaces: CopyManagedSpaces?
     private let copyWindowSpaces: CopyWindowSpaces?
-    private let orderWindow: OrderWindow?
-    private let moveWindow: MoveWindow?
+    private let getProcess: GetProcess?
+    private let setFrontProcess: SetFrontProcess?
+    private let postEventRecord: PostEventRecord?
     private let registerNotifyProc: RegisterNotifyProc?
     private let removeNotifyProc: RegisterNotifyProc?
     private let requestWindowNotifications: RequestWindowNotifications?
@@ -98,8 +151,9 @@ final class SkyLight: @unchecked Sendable {
         mainConnection = Self.symbol("SLSMainConnectionID", handle: handle)
         copyManagedSpaces = Self.symbol("SLSCopyManagedDisplaySpaces", handle: handle)
         copyWindowSpaces = Self.symbol("SLSCopySpacesForWindows", handle: handle)
-        orderWindow = Self.symbol("SLSOrderWindow", handle: handle)
-        moveWindow = Self.symbol("SLSMoveWindow", handle: handle)
+        getProcess = Self.symbol("GetProcessForPID", handle: UnsafeMutableRawPointer(bitPattern: -2))
+        setFrontProcess = Self.symbol("_SLPSSetFrontProcessWithOptions", handle: handle)
+        postEventRecord = Self.symbol("SLPSPostEventRecordTo", handle: handle)
         registerNotifyProc = Self.symbol("SLSRegisterNotifyProc", handle: handle)
         removeNotifyProc = Self.symbol("SLSRemoveNotifyProc", handle: handle)
         requestWindowNotifications = Self.symbol("SLSRequestNotificationsForWindows", handle: handle)
@@ -111,7 +165,7 @@ final class SkyLight: @unchecked Sendable {
         iteratorGetCornerRadii = Self.symbol("SLSWindowIteratorGetCornerRadii", handle: handle)
         capabilities = SkyLightCapabilities(
             spaces: mainConnection != nil && copyManagedSpaces != nil && copyWindowSpaces != nil,
-            ordering: mainConnection != nil && orderWindow != nil,
+            focusing: getProcess != nil && setFrontProcess != nil && postEventRecord != nil,
             windowEvents: mainConnection != nil && registerNotifyProc != nil && removeNotifyProc != nil
                 && requestWindowNotifications != nil && getWindowBounds != nil
         )
@@ -133,16 +187,35 @@ final class SkyLight: @unchecked Sendable {
         return ManagedSpaceParser.spaceIDs(in: array as NSArray)
     }
 
-    @discardableResult
-    func orderFront(_ window: CGWindowID) -> Bool {
-        guard let mainConnection, let orderWindow else { return false }
-        return orderWindow(mainConnection(), window, 1, 0) == .success
+    /// Makes `window` the key window of the frontmost app without raising it,
+    /// which Accessibility and AppKit cannot. `previous` is the app's own key
+    /// window when the app is frontmost already: it has to resign first.
+    func focusWithoutRaising(_ window: CGWindowID, pid: pid_t, previous: CGWindowID?) -> Bool {
+        guard let getProcess, let setFrontProcess, let postEventRecord else { return false }
+        var process: (UInt32, UInt32) = (0, 0)
+        guard getProcess(pid, &process) == noErr else { return false }
+        if let previous {
+            var resign = FocusEventRecord.keyWindow(previous, becomes: false)
+            var become = FocusEventRecord.keyWindow(window, becomes: true)
+            guard postEventRecord(&process, &resign) == .success else { return false }
+            // The app has to handle the first before the second arrives.
+            usleep(10_000)
+            guard postEventRecord(&process, &become) == .success else { return false }
+        }
+        guard setFrontProcess(&process, window, FocusEventRecord.userGenerated) == .success else { return false }
+        var down = FocusEventRecord.click(window, isDown: true)
+        var up = FocusEventRecord.click(window, isDown: false)
+        return postEventRecord(&process, &down) == .success && postEventRecord(&process, &up) == .success
     }
 
-    func move(_ window: CGWindowID, to point: CGPoint) -> Bool {
-        guard let mainConnection, let moveWindow else { return false }
-        var point = point
-        return moveWindow(mainConnection(), window, &point) == .success
+    /// Tells the app that its key window no longer has the keyboard. The app
+    /// stays active; `focusWithoutRaising` with the window as `previous` undoes it.
+    func resignKey(_ window: CGWindowID, pid: pid_t) -> Bool {
+        guard let getProcess, let postEventRecord else { return false }
+        var process: (UInt32, UInt32) = (0, 0)
+        guard getProcess(pid, &process) == noErr else { return false }
+        var resign = FocusEventRecord.keyWindow(window, becomes: false)
+        return postEventRecord(&process, &resign) == .success
     }
 
     /// Delivers move, resize, and reorder notifications of the windows passed
@@ -156,6 +229,14 @@ final class SkyLight: @unchecked Sendable {
             return false
         }
         return true
+    }
+
+    /// Reports for the app's lifetime each time an app turns Secure Input on,
+    /// which no public API does.
+    func observeSecureInput(_ handler: @escaping @MainActor () -> Void) -> Bool {
+        guard let registerNotifyProc else { return false }
+        SkyLightSecureInputSink.shared.set(handler)
+        return registerNotifyProc(TrimWMSecureInputNotifyProc, SkyLightEvent.secureInputEnabled, nil) == .success
     }
 
     func stopWindowEvents() {

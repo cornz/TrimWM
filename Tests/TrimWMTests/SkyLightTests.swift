@@ -3,6 +3,19 @@ import CoreGraphics
 @testable import TrimWM
 
 final class SkyLightTests: XCTestCase {
+    func testFocusEventRecordsCarryTheWindowAndClickNowhere() {
+        let window: CGWindowID = 0x0102_0304
+        let become = FocusEventRecord.keyWindow(window, becomes: true)
+        XCTAssertEqual(become.count, 0xF8)
+        XCTAssertEqual([become[0x04], become[0x08], become[0x8A]], [0xF8, 0x0D, 1])
+        XCTAssertEqual(Array(become[0x3C..<0x40]), [4, 3, 2, 1])
+        XCTAssertEqual(FocusEventRecord.keyWindow(window, becomes: false)[0x8A], 2)
+        let down = FocusEventRecord.click(window, isDown: true)
+        XCTAssertEqual([down[0x08], down[0x3A]], [1, 0x10])
+        XCTAssertTrue(down[0x20..<0x30].allSatisfy { $0 == 0xFF })
+        XCTAssertEqual(FocusEventRecord.click(window, isDown: false)[0x08], 2)
+    }
+
     func testParsesMainDisplayCurrentSpace() {
         let fixture: [[String: Any]] = [
             ["Display Identifier": "secondary", "Current Space": ["id64": NSNumber(value: 8)]],
@@ -20,9 +33,10 @@ final class SkyLightTests: XCTestCase {
         XCTAssertEqual(ManagedSpaceParser.spaceIDs(in: [NSNumber(value: 2), "5", "bad"]), [2, 5])
     }
 
-    func testUnavailableSkyLightMoveFailsSafely() {
+    func testUnavailableSkyLightFocusFailsSafely() {
         let skyLight = SkyLight(path: "/missing/SkyLight")
-        XCTAssertFalse(skyLight.move(1, to: CGPoint(x: -10_000, y: 0)))
+        XCTAssertFalse(skyLight.capabilities.focusing)
+        XCTAssertFalse(skyLight.focusWithoutRaising(1, pid: 1, previous: nil))
     }
 
     func testReadsWindowIDFromFrameEventPayload() {
@@ -42,6 +56,7 @@ final class SkyLightTests: XCTestCase {
         let skyLight = SkyLight(path: "/missing/SkyLight")
         XCTAssertFalse(skyLight.capabilities.windowEvents)
         XCTAssertFalse(skyLight.startWindowEvents { _, _ in })
+        XCTAssertFalse(skyLight.observeSecureInput {})
         XCTAssertNil(skyLight.bounds(1))
         XCTAssertNil(skyLight.cornerRadius(1))
         skyLight.watchWindows([1])

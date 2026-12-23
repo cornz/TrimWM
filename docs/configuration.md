@@ -53,6 +53,18 @@ bindsym right-cmd+w launch open -a Warp
 `cmd+w` without a side continues to match either Command key. A generic and a
 side-specific binding for the same chord cannot be used together.
 
+## Secure Input
+
+While a password field is focused, macOS withholds Option hotkeys and
+side-specific ones such as `right-cmd+w` from every app. TrimWM therefore takes
+the keyboard from the focused window while the modifier of such a hotkey is
+held, and its app turns Secure Input off. Releasing the modifier gives both
+back. TrimWM looks only at modifier keys meanwhile, never at what is typed.
+Characters typed with that modifier, such as `Option+g` for `©`, cannot be
+entered into a password field then. An app that keeps Secure Input on
+without the keyboard still blocks these hotkeys. The menu bar shows a lock while
+Secure Input is on.
+
 ## Layouts
 
 Consume requires an adjacent column in the chosen direction. Expel requires at
@@ -77,7 +89,7 @@ button to close its window. `focus left/right` and
 `focus up/down` step through the tabs, `focus next` cycles them, and
 `move left/right` reorders them. With a single window the bar is hidden and
 the window gets the whole screen. Floating windows are not tabs: they stay
-above the active tab, and `floating toggle` turns one into a tab.
+above the active tab until it is clicked, and `floating toggle` turns one into a tab.
 
 ```text
 tabs position top    # or bottom, left, right

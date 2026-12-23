@@ -34,11 +34,11 @@ final class ControllerTests: XCTestCase {
         )
         XCTAssertEqual(
             AppMetadata.secureInputWarning(owner: "Microsoft Edge"),
-            "Hotkeys blocked: Microsoft Edge holds Secure Input"
+            "Microsoft Edge holds Secure Input"
         )
         XCTAssertEqual(
             AppMetadata.secureInputWarning(owner: nil),
-            "Hotkeys blocked: another app holds Secure Input"
+            "Another app holds Secure Input"
         )
         XCTAssertEqual(
             AppMetadata.changelogURL.absoluteString,
@@ -963,6 +963,59 @@ final class ControllerTests: XCTestCase {
         XCTAssertEqual(bars.last??.settings.position, .left)
     }
 
+    func testWindowOpeningBehindFullscreenDoesNotTakeFocus() {
+        let harness = makeHarness()
+        let fullscreen = WindowToken(pid: 40, id: 1)
+        let background = WindowToken(pid: 41, id: 2)
+        harness.environment.frontmostPID = fullscreen.pid
+        harness.controller.start()
+        harness.controller.handle([.windows(fullscreen.pid, [snapshot(fullscreen, x: 0, focused: true)])])
+        harness.windowSystem.liveFocused = fullscreen
+        harness.controller.execute(.fullscreen)
+        harness.controller.handle([.windows(background.pid, [snapshot(background, x: 100)])])
+
+        XCTAssertEqual(harness.controller.world.workspace(of: background), 1)
+        XCTAssertEqual(harness.controller.world.visible.fullscreen, fullscreen)
+        XCTAssertEqual(harness.controller.world.visible.focused, fullscreen)
+    }
+
+    func testFocusingATileKeepsFloatingWindowsAboveIt() {
+        let harness = makeHarness()
+        let tile = WindowToken(pid: 40, id: 1)
+        let floating = WindowToken(pid: 41, id: 2)
+        harness.controller.start()
+        harness.controller.handle([.windows(tile.pid, [snapshot(tile, x: 0)])])
+        harness.controller.handle([.mouse(tile)])
+        XCTAssertEqual(harness.windowSystem.raised, [tile], "Nothing floats above it")
+
+        harness.controller.handle([.windows(floating.pid, [snapshot(floating, x: 200, disposition: .floating)])])
+        harness.windowSystem.focused.removeAll()
+        harness.windowSystem.raised.removeAll()
+        harness.controller.handle([.mouse(tile)])
+        XCTAssertEqual(harness.windowSystem.focused, [tile])
+        XCTAssertTrue(harness.windowSystem.raised.isEmpty)
+
+        harness.controller.handle([.mouse(floating)])
+        XCTAssertEqual(harness.windowSystem.raised, [floating])
+    }
+
+    func testSwitchingWorkspaceFocusesItsWindowWithoutOneUnderThePointer() {
+        let harness = makeHarness()
+        let first = WindowToken(pid: 40, id: 1)
+        let second = WindowToken(pid: 41, id: 2)
+        harness.controller.start()
+        harness.controller.handle([.windows(first.pid, [snapshot(first, x: 0)])])
+        harness.controller.execute(.workspace(2))
+        XCTAssertEqual(harness.windowSystem.focused, [], "An empty workspace has nothing to focus")
+        harness.controller.handle([.windows(second.pid, [snapshot(second, x: 0)])])
+
+        harness.controller.execute(.workspace(1))
+        XCTAssertEqual(harness.windowSystem.focused, [first])
+        harness.mouse.layoutTarget = first
+        harness.controller.execute(.workspace(2))
+        XCTAssertEqual(harness.windowSystem.focused, [first, second], "The pointer's window is on the other workspace")
+    }
+
     private func settleWrites(_ harness: ControllerHarness) {
         while !harness.windowSystem.results.isEmpty {
             harness.controller.handle(harness.windowSystem.takeResults())
@@ -1060,6 +1113,7 @@ private final class FakeWindowSystem: WindowSystemControlling {
     var writes: [(WindowToken, CGRect)] = []
     var syncWrites: [(WindowToken, CGRect)] = []
     var focused: [WindowToken] = []
+    var raised: [WindowToken] = []
     var closed: [WindowToken] = []
     /// When set, write results are held for the test to hand to the controller.
     var writeResult: ((WindowToken, CGRect) -> AXFrameWriteResult)?
@@ -1095,7 +1149,12 @@ private final class FakeWindowSystem: WindowSystemControlling {
         return syncResult
     }
 
-    func focus(_ token: WindowToken) { focused.append(token) }
+    func focus(_ token: WindowToken, raising: Bool) {
+        focused.append(token)
+        if raising { raised.append(token) }
+    }
+    func releaseKeyboard() -> WindowToken? { liveFocused }
+    func returnKeyboard(to token: WindowToken) {}
     func close(_ token: WindowToken) { closed.append(token) }
     func contains(_ token: WindowToken, bundleID: String) -> Bool {
         contained[token] == bundleID

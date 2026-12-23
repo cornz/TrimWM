@@ -117,6 +117,11 @@ struct WorkspaceState: Equatable, Sendable {
     ) {
         if let frame { floating[window] = frame }
         else { layout.insert(window, bounds: bounds, gaps: gaps, minimumSizes: minimumSizes) }
+        // A window that opens behind the fullscreen one is not in view.
+        if let fullscreen, floating[window] == nil || window.pid != fullscreen.pid {
+            layout.focus(fullscreen)
+            return
+        }
         focused = window
     }
 
@@ -176,14 +181,18 @@ struct WorkspaceState: Equatable, Sendable {
             niri.revealFocused(in: bounds, gaps: gaps, minimumSizes: minimumSizes)
             layout = .niri(niri)
             self.focused = niri.focused
+            fullscreen = nil
             return
         }
         if let focused,
            case var .tabs(tabs) = layout,
            tabs.windows.contains(focused) {
+            let previous = tabs.focused
             tabs.focus(direction)
+            guard tabs.focused != previous else { return }
             layout = .tabs(tabs)
             self.focused = tabs.focused
+            fullscreen = nil
             return
         }
         guard let focused,
@@ -210,6 +219,7 @@ struct WorkspaceState: Equatable, Sendable {
             floating[window] = currentFrame
         }
         focused = window
+        if window != fullscreen { fullscreen = nil }
     }
 
     mutating func changeLayout(
@@ -389,7 +399,10 @@ struct World: Equatable, Sendable {
             gaps: gaps,
             minimumSizes: minimumSizes
         )
-        if follow { visibleWorkspace = target }
+        if follow {
+            visibleWorkspace = target
+            workspaces[target - 1].setFocus(window, bounds: bounds, gaps: gaps, minimumSizes: minimumSizes)
+        }
     }
 
     mutating func changeVisibleLayout(

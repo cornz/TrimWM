@@ -144,7 +144,8 @@ xcodebuild test \
 The runtime has one App target and one XCTest target. AX access is isolated per
 application, events commit serially on the main actor, and layout engines are
 pure value types. Window moves, resizes, and reorders arrive as WindowServer
-notifications. There is no polling loop, animation engine, package manager
+notifications; a check every half second catches windows that vanished
+without one or could not be read. There is no animation engine, package manager
 dependency, telemetry, IPC server, or helper daemon. The XCTest host explicitly
 suppresses window-manager startup, so tests never need Accessibility
 permission.
